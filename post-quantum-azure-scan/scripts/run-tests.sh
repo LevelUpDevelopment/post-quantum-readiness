@@ -231,6 +231,9 @@ want(b, reachable="yes", tls_version="TLSv1.3", tls_1_3="yes", tls_1_2="yes", tl
      certificate_signature="sha256WithRSAEncryption")
 want(b + 1, tls_version="TLSv1.3", certificate_key="EC P-256")
 want(b + 2, tls_version="TLSv1.2", tls_1_3="no", tls_1_2="yes", certificate_key="RSA 3072", certificate_signature="sha384WithRSAEncryption")
+for p in (b, b + 1, b + 2):
+    if not rows.get(p, {}).get("key_exchange_this_client_got"):
+        problems.append("offset %d: the key exchange this client got is empty" % (p - b))
 want(b + 3, reachable="yes", tls_version="", post_quantum_status="Unconfirmed")
 want(b + 5, tls_1_0=("yes", "not tested"), tls_1_1=("yes", "not tested"))
 want(1, reachable="no")
@@ -260,6 +263,16 @@ PY
         python3 -I -c "import sys, zipfile; sys.exit(0 if any(n.endswith('/Post-Quantum-Readiness-Checklist.xlsx') for n in zipfile.ZipFile(sys.argv[1]).namelist()) else 1)" "$HS.zip"
     fi
   fi
+  # OpenSSL 3.5 prints "Peer Temp Key" where older versions print "Server Temp Key". This stand-in relabels the line.
+  cat > "$WORK/bin/openssl-peer" <<SH
+#!/usr/bin/env bash
+set -o pipefail
+"$(command -v openssl)" "\$@" | sed 's/^Server Temp Key:/Peer Temp Key:/'
+SH
+  chmod +x "$WORK/bin/openssl-peer"
+  OPENSSL="$WORK/bin/openssl-peer" CONNECT_TIMEOUT=5 bash "$WORK/pkg/tls-handshake-test.sh" "$WORK/hs/pq-azure-scan-results-TEST/endpoints.txt" > "$WORK/hs3.log" 2>&1
+  check "the key exchange is read when OpenSSL labels the line Peer Temp Key, as 3.5 does" \
+    python3 -I -c "import csv, sys; rows = {d['port']: d for d in csv.DictReader(open(sys.argv[1]))}; sys.exit(0 if rows[sys.argv[2]]['key_exchange_this_client_got'] else 1)" "$WORK/hs/pq-azure-scan-results-TEST/tls-handshake-results.csv" "$BASE"
   NODE=/nonexistent OPENSSL="$(command -v openssl)" CONNECT_TIMEOUT=5 bash "$WORK/pkg/tls-handshake-test.sh" "$WORK/hs/pq-azure-scan-results-TEST/endpoints.txt" > "$WORK/hs2.log" 2>&1
   if grep -q 'Post-quantum test with: not tested' "$WORK/hs2.log"; then
     check "with no capable tool the post-quantum columns say not tested and the rest still runs" \
@@ -284,6 +297,13 @@ else bad "the blank checklist in the package is out of date; rebuild it with lib
 if python3 -I "$SKILL/tests/xlsx_check.py" hostile "$WORK/pkg/lib/make-workbook.py" "$WORK/wb" > "$WORK/wb-hostile.txt" 2>&1
 then ok "text that looks like a formula or carries control characters stays plain text in the workbook"
 else bad "workbook with hostile input ($(cat "$WORK/wb-hostile.txt"))"; fi
+SIBLING="$SKILL/../post-quantum-aws-scan"
+if [ -d "$SIBLING/scripts/pq-aws-scan/lib" ]; then
+  check "the workbook builder, checklist text, workbook checker and handshake test are the same files as in the AWS package" \
+    bash -c "cmp -s '$PKG_SRC/lib/make-workbook.py' '$SIBLING/scripts/pq-aws-scan/lib/make-workbook.py' && cmp -s '$PKG_SRC/lib/checklist-template.json' '$SIBLING/scripts/pq-aws-scan/lib/checklist-template.json' && cmp -s '$PKG_SRC/tls-handshake-test.sh' '$SIBLING/scripts/pq-aws-scan/tls-handshake-test.sh' && cmp -s '$SKILL/tests/xlsx_check.py' '$SIBLING/tests/xlsx_check.py'"
+else
+  skip "the AWS package is not beside this one, so the shared files cannot be compared"
+fi
 cp -R "$PKG_SRC" "$WORK/nowbpkg"
 rm -f "$WORK/nowbpkg/lib/make-workbook.py"
 mkdir -p "$WORK/run2"

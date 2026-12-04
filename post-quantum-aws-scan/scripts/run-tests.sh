@@ -3,6 +3,7 @@
 # Regression test for the AWS scan package. Run it after any change to scan.sh, a check, a rule or the handshake test.
 #
 #   bash run-tests.sh     scan against the mock AWS CLI, guard test, handshake test against local servers,
+#                         the checklist workbook,
 #                         and a build of the hand-off package
 #
 # Needs bash, jq, python3 and openssl. The handshake part also needs a Node.js built with OpenSSL 3.5 or later;
@@ -50,6 +51,9 @@ else
 fi
 check "scan.sh parses" bash -n "$WORK/pkg/scan.sh"
 check "tls-handshake-test.sh parses" bash -n "$WORK/pkg/tls-handshake-test.sh"
+check "make-workbook.py parses and the checklist template is valid JSON" \
+  python3 -I -c "import ast, json, sys; ast.parse(open(sys.argv[1]).read()); json.load(open(sys.argv[2], encoding='utf-8'))" \
+  "$WORK/pkg/lib/make-workbook.py" "$WORK/pkg/lib/checklist-template.json"
 if grep -rlI $'\r' "$WORK/pkg" >/dev/null 2>&1; then bad "no Windows line endings in the package"; else ok "no Windows line endings in the package"; fi
 
 if python3 -I - "$WORK/pkg" > "$WORK/checks.txt" 2>&1 <<'PY'
@@ -94,6 +98,9 @@ if [ -n "$R" ]; then
   check "rows from every region are merged into one file, each carrying its region" \
     jq -e 'length == 4 and ([.[].region] | unique == ["us-east-1", "us-east-2"])' "$R/inventory/20-load-balancers.json"
   check "all three regions were scanned" jq -e '.regions == ["eu-west-1", "us-east-1", "us-east-2"]' "$R/manifest.json"
+  check "each group of regions is announced when it starts" grep -q '^    started: eu-west-1 us-east-1 us-east-2$' "$WORK/scan.log"
+  check "AWS's own KMS aliases that point to no key are left out, and every other alias is kept" \
+    jq -e '[.[].alias] | sort == ["alias/aws/s3", "alias/orphan", "alias/signing"]' "$R/inventory/41-kms-aliases.json"
   check "SENSITIVE FIELDS: nothing the scan did not name reaches the results (pre-shared keys, environment variables, headers, key ids, policy text)" \
     bash -c "! grep -rq 'SHOULD-NOT-APPEAR' '$R'"
   check "VPN tunnels keep their algorithm lists and nothing else" \
@@ -172,11 +179,25 @@ if any(r[6] != "AWS" or r[8] != "123456789012" or r[9] == "" for r in rows[1:]):
 order = [r[0] for r in rows[1:]]
 if order != sorted(order, key=["High", "Medium", "Low"].index):
     problems.append("rows are not sorted High, Medium, Low")
+fixed = [r[4] for r in rows[1:] if r[1] == "d222bad.cloudfront.net" and r[3].startswith("Minimum viewer TLS")]
+if len(fixed) != 1 or "own domain name" not in fixed[0]:
+    problems.append("a distribution on the default cloudfront.net certificate should be told it needs its own domain name: %s" % fixed)
 print("; ".join(problems))
 sys.exit(1 if problems else 0)
 PY
   then ok "first-pass findings: 18 columns, the expected rows, nothing clean flagged, account and region filled, sorted by priority"
   else bad "first-pass findings ($(cat "$WORK/findings.txt"))"; fi
+
+  WB="$R/Post-Quantum-Readiness-Checklist.xlsx"
+  check "the scan writes the checklist workbook and names it in the summary" \
+    bash -c "test -s '$WB' && grep -q '^Checklist workbook: Post-Quantum-Readiness-Checklist.xlsx' '$R/summary.txt' && grep -q 'Checklist: .*Post-Quantum-Readiness-Checklist.xlsx' '$WORK/scan.log'"
+  if python3 -I "$SKILL/tests/xlsx_check.py" filled "$WB" "$R" 0 > "$WORK/wb.txt" 2>&1
+  then ok "the workbook has the five tabs, the 55 checks, and every finding of the scan on the Findings tab"
+  else bad "checklist workbook after the scan ($(cat "$WORK/wb.txt"))"; fi
+  if command -v zip >/dev/null 2>&1; then
+    check "the results zip holds the workbook" \
+      python3 -I -c "import sys, zipfile; sys.exit(0 if any(n.endswith('/Post-Quantum-Readiness-Checklist.xlsx') for n in zipfile.ZipFile(sys.argv[1]).namelist()) else 1)" "$R.zip"
+  fi
 
   check "the results digest runs on the folder and on the zip" \
     bash -c "python3 -I '$SKILL/scripts/summarize_results.py' '$R' | grep -q 'FIRST-PASS FINDINGS' && { ! command -v zip >/dev/null 2>&1 || python3 -I '$SKILL/scripts/summarize_results.py' '${R%/}.zip' --json | jq -e '.findings | length > 50' >/dev/null; }"
@@ -257,6 +278,8 @@ fi
 
 if [ "$NODE_OK" -eq 1 ]; then
   mkdir -p "$WORK/hs/pq-aws-scan-results-TEST"
+  HS="$WORK/hs/pq-aws-scan-results-TEST"
+  if [ -n "$R" ]; then cp "$R/first-pass-findings.csv" "$R/manifest.json" "$R/errors.log" "$HS/" 2>/dev/null; fi
   {
     printf '# test list\r\n'
     printf 'localhost:%s\r\n' "$BASE"
@@ -284,6 +307,9 @@ want(b, reachable="yes", tls_version="TLSv1.3", tls_1_3="yes", tls_1_2="yes", tl
      certificate_signature="sha256WithRSAEncryption")
 want(b + 1, tls_version="TLSv1.3", certificate_key="EC P-256")
 want(b + 2, tls_version="TLSv1.2", tls_1_3="no", tls_1_2="yes", certificate_key="RSA 3072", certificate_signature="sha384WithRSAEncryption")
+for p in (b, b + 1, b + 2):
+    if not rows.get(p, {}).get("key_exchange_this_client_got"):
+        problems.append("offset %d: the key exchange this client got is empty" % (p - b))
 want(b + 3, reachable="yes", tls_version="", post_quantum_status="Unconfirmed")
 want(b + 5, tls_1_0=("yes", "not tested"), tls_1_1=("yes", "not tested"))
 want(1, reachable="no")
@@ -306,6 +332,26 @@ PY
   if command -v zip >/dev/null 2>&1; then
     check "the results zip is refreshed with the handshake results" test -s "$WORK/hs/pq-aws-scan-results-TEST.zip"
   fi
+  if [ -f "$HS/first-pass-findings.csv" ]; then
+    if grep -q '^Checklist: .*hostnames added' "$WORK/hs.log" \
+       && python3 -I "$SKILL/tests/xlsx_check.py" filled "$HS/Post-Quantum-Readiness-Checklist.xlsx" "$HS" 7 > "$WORK/wb-hs.txt" 2>&1
+    then ok "the handshake test adds one row per host to the workbook and keeps the scan's rows"
+    else bad "checklist workbook after the handshake test ($(cat "$WORK/wb-hs.txt" 2>/dev/null))"; fi
+    if command -v zip >/dev/null 2>&1; then
+      check "the refreshed results zip holds the workbook" \
+        python3 -I -c "import sys, zipfile; sys.exit(0 if any(n.endswith('/Post-Quantum-Readiness-Checklist.xlsx') for n in zipfile.ZipFile(sys.argv[1]).namelist()) else 1)" "$HS.zip"
+    fi
+  fi
+  # OpenSSL 3.5 prints "Peer Temp Key" where older versions print "Server Temp Key". This stand-in relabels the line.
+  cat > "$WORK/bin/openssl-peer" <<SH
+#!/usr/bin/env bash
+set -o pipefail
+"$(command -v openssl)" "\$@" | sed 's/^Server Temp Key:/Peer Temp Key:/'
+SH
+  chmod +x "$WORK/bin/openssl-peer"
+  OPENSSL="$WORK/bin/openssl-peer" CONNECT_TIMEOUT=5 bash "$WORK/pkg/tls-handshake-test.sh" "$WORK/hs/pq-aws-scan-results-TEST/endpoints.txt" > "$WORK/hs3.log" 2>&1
+  check "the key exchange is read when OpenSSL labels the line Peer Temp Key, as 3.5 does" \
+    python3 -I -c "import csv, sys; rows = {d['port']: d for d in csv.DictReader(open(sys.argv[1]))}; sys.exit(0 if rows[sys.argv[2]]['key_exchange_this_client_got'] else 1)" "$WORK/hs/pq-aws-scan-results-TEST/tls-handshake-results.csv" "$BASE"
   NODE=/nonexistent OPENSSL="$(command -v openssl)" CONNECT_TIMEOUT=5 bash "$WORK/pkg/tls-handshake-test.sh" "$WORK/hs/pq-aws-scan-results-TEST/endpoints.txt" > "$WORK/hs2.log" 2>&1
   if grep -q 'Post-quantum test with: not tested' "$WORK/hs2.log"; then
     check "with no capable tool the post-quantum columns say not tested and the rest still runs" \
@@ -317,14 +363,58 @@ else
   skip "handshake test: needs a Node.js built with OpenSSL 3.5 or later to run the local hybrid servers"
 fi
 
-# ---- 5. hand-off package ---------------------------------------------------------------------
-echo "5. Hand-off package"
+# ---- 5. checklist workbook ---------------------------------------------------------------------
+echo "5. Checklist workbook"
+mkdir -p "$WORK/wb"
+if python3 -I "$WORK/pkg/lib/make-workbook.py" --out "$WORK/wb/blank.xlsx" > /dev/null 2> "$WORK/wb-blank.txt" \
+   && python3 -I "$SKILL/tests/xlsx_check.py" blank "$WORK/wb/blank.xlsx" >> "$WORK/wb-blank.txt" 2>&1
+then ok "a blank checklist can be built: five tabs, 55 checks, dropdowns, one formula"
+else bad "blank checklist ($(cat "$WORK/wb-blank.txt"))"; fi
+if python3 -I "$SKILL/tests/xlsx_check.py" same "$WORK/wb/blank.xlsx" "$PKG_SRC/Post-Quantum-Readiness-Checklist.xlsx" > "$WORK/wb-same.txt" 2>&1
+then ok "the blank checklist kept in the package matches the template"
+else bad "the blank checklist in the package is out of date; rebuild it with lib/make-workbook.py --out ($(cat "$WORK/wb-same.txt"))"; fi
+if python3 -I "$SKILL/tests/xlsx_check.py" hostile "$WORK/pkg/lib/make-workbook.py" "$WORK/wb" > "$WORK/wb-hostile.txt" 2>&1
+then ok "text that looks like a formula or carries control characters stays plain text in the workbook"
+else bad "workbook with hostile input ($(cat "$WORK/wb-hostile.txt"))"; fi
+# One workbook for two scans: this suite's AWS results and a small stand-in for an Azure results folder.
+if [ -n "$R" ]; then
+  mkdir -p "$WORK/wb/pq-azure-scan-results-STANDIN"
+  {
+    head -1 "$R/first-pass-findings.csv"
+    printf '%s\n' '"High","app-plain","Not encrypted","HTTPS only is off","Turn on HTTPS only","2 TLS 1.3","Azure","App Service","sub-a","eastus","You","","","","","","","Source: graph/30-web-apps.json"'
+    printf '%s\n' '"Low","kv-a","Not enabled","No rotation policy","Set a rotation policy","1 Inventory","Azure","Key Vault","sub-a","eastus","You","","","","","","","Source: detail/key-vault-keys.json"'
+  } > "$WORK/wb/pq-azure-scan-results-STANDIN/first-pass-findings.csv"
+  printf '%s\n' '{"scan": "Post-quantum readiness scan for Azure", "version": "2026-12-04", "finished": "2026-12-04T10:00:00Z"}' > "$WORK/wb/pq-azure-scan-results-STANDIN/manifest.json"
+  if python3 -I "$WORK/pkg/lib/make-workbook.py" --results "$R" --results "$WORK/wb/pq-azure-scan-results-STANDIN" --out "$WORK/wb/both.xlsx" > /dev/null 2> "$WORK/wb-both.txt" \
+     && python3 -I "$SKILL/tests/xlsx_check.py" combined "$WORK/wb/both.xlsx" "$R" "$WORK/wb/pq-azure-scan-results-STANDIN" >> "$WORK/wb-both.txt" 2>&1
+  then ok "one workbook can hold an AWS scan and an Azure scan, each row with its own platform"
+  else bad "workbook from two scans ($(cat "$WORK/wb-both.txt"))"; fi
+fi
+SIBLING="$SKILL/../post-quantum-azure-scan"
+if [ -d "$SIBLING/scripts/pq-azure-scan/lib" ]; then
+  check "the workbook builder, checklist text, workbook checker and handshake test are the same files as in the Azure package" \
+    bash -c "cmp -s '$PKG_SRC/lib/make-workbook.py' '$SIBLING/scripts/pq-azure-scan/lib/make-workbook.py' && cmp -s '$PKG_SRC/lib/checklist-template.json' '$SIBLING/scripts/pq-azure-scan/lib/checklist-template.json' && cmp -s '$PKG_SRC/tls-handshake-test.sh' '$SIBLING/scripts/pq-azure-scan/tls-handshake-test.sh' && cmp -s '$SKILL/tests/xlsx_check.py' '$SIBLING/tests/xlsx_check.py'"
+else
+  skip "the Azure package is not beside this one, so the shared files cannot be compared"
+fi
+cp -R "$PKG_SRC" "$WORK/nowbpkg"
+rm -f "$WORK/nowbpkg/lib/make-workbook.py"
+mkdir -p "$WORK/run2"
+( cd "$WORK/run2" && PATH="$MOCK_PATH" bash "$WORK/nowbpkg/scan.sh" --yes --regions "us-east-1" --skip-s3 --skip-iam > "$WORK/scan2.log" 2>&1 )
+R2="$(find "$WORK/run2" -maxdepth 1 -type d -name 'pq-aws-scan-results-*' | head -1)"
+check "when the workbook cannot be built the scan still finishes and says so" \
+  bash -c "test -n '$R2' && grep -q '^Checklist workbook: not written' '$R2/summary.txt' && test -s '$R2/first-pass-findings.csv' && grep -q 'was not written' '$WORK/scan2.log'"
+
+# ---- 6. hand-off package ---------------------------------------------------------------------
+echo "6. Hand-off package"
 unpack() { python3 -I -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$1" "$2"; }
 if command -v zip >/dev/null 2>&1; then
   mkdir -p "$WORK/out" "$WORK/out2" "$WORK/unz" "$WORK/unz/inner" "$WORK/unz2"
   if bash "$SKILL/scripts/build-package.sh" "$WORK/out" > /dev/null 2>&1 && unpack "$WORK/out/pq-aws-scan.zip" "$WORK/unz" 2>/dev/null; then
     check "the package zip holds the scan, the readme and this skill" \
       bash -c "test -f '$WORK/unz/pq-aws-scan/scan.sh' && test -f '$WORK/unz/pq-aws-scan/README.md' && test -s '$WORK/unz/pq-aws-scan/post-quantum-aws-scan.skill'"
+    check "the package zip holds the blank checklist and what the scan needs to fill it in" \
+      bash -c "python3 -I '$SKILL/tests/xlsx_check.py' blank '$WORK/unz/pq-aws-scan/Post-Quantum-Readiness-Checklist.xlsx' && test -f '$WORK/unz/pq-aws-scan/lib/make-workbook.py' && test -f '$WORK/unz/pq-aws-scan/lib/checklist-template.json'"
     if unpack "$WORK/unz/pq-aws-scan/post-quantum-aws-scan.skill" "$WORK/unz/inner" 2>/dev/null; then
       check "the skill inside the package has SKILL.md and the same scan.sh" \
         bash -c "test -f '$WORK/unz/inner/post-quantum-aws-scan/SKILL.md' && cmp -s '$PKG_SRC/scan.sh' '$WORK/unz/inner/post-quantum-aws-scan/scripts/pq-aws-scan/scan.sh'"

@@ -4,14 +4,14 @@ Read-only tools for the first step of a post-quantum migration: finding where yo
 
 | What | Where | What it does |
 |---|---|---|
-| AWS scan | [`post-quantum-aws-scan/`](post-quantum-aws-scan/) | Inventories TLS policies, certificates, KMS keys, VPN tunnels, data stores and identity settings across every enabled region of one AWS account, and ranks first-pass findings |
+| AWS scan | [`post-quantum-aws-scan/`](post-quantum-aws-scan/) | Inventories TLS policies, certificates, KMS keys, VPN tunnels, data stores and identity settings across every enabled region of one AWS account, ranks first-pass findings, and fills in the readiness checklist from what it finds |
 | Azure scan | [`post-quantum-azure-scan/`](post-quantum-azure-scan/) | The same for an Azure tenant, through 60 Resource Graph queries plus Key Vault and Entra reads, and fills in the readiness checklist from what it finds |
 | TLS handshake test | `tls-handshake-test.sh` in each scan package | Connects to each public hostname and records the TLS versions it accepts, whether it takes the hybrid ML-KEM groups (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024) and its certificate |
 | Readiness checklist | [`Post-Quantum-Readiness-Checklist.xlsx`](post-quantum-azure-scan/scripts/pq-azure-scan/Post-Quantum-Readiness-Checklist.xlsx) | 55 checks grouped by the six actions in NSA advisory PP-26-4956 (December 2026), with read-only commands for AWS and Azure and pointers for on-premises systems, SaaS and endpoints. Beyond cloud settings it covers who owns the migration, remote access and support tools, backups, email, collaboration suites and file exchanges with partners. Findings, Products and Mitigation plan tabs hold the results |
 
 ## Status
 
-Early. Both scans pass their regression tests against mock cloud CLIs and local TLS servers, but neither has run against a live account yet. Expect a few steps to fail on a first real run. Each step is isolated and logged to `errors.log`, so the scan carries on, and that log is what we need to fix them. Issues with `errors.log` lines (resource names removed) are very welcome.
+Early. Both scans pass their regression tests against mock cloud CLIs and local TLS servers, and the AWS scan has run once against a live account (17 regions, all 53 checks, no errors). The Azure scan has not run against a live tenant yet. Expect a few steps to fail on a first real run. Each step is isolated and logged to `errors.log`, so the scan carries on, and that log is what we need to fix them. Issues with `errors.log` lines (resource names removed) are very welcome.
 
 ## Safety
 
@@ -35,7 +35,7 @@ bash scan.sh
 bash tls-handshake-test.sh pq-aws-scan-results-STAMP/endpoints.txt
 ```
 
-Use a role with the `SecurityAudit` managed policy rather than root. The scan prints the exact handshake command as its last line. Full steps: [`pq-aws-scan/README.md`](post-quantum-aws-scan/scripts/pq-aws-scan/README.md).
+Use a role with the `SecurityAudit` managed policy rather than root. The scan prints the exact handshake command as its last line. CloudShell can also `git clone` this repository instead of taking an upload. The results folder holds a filled copy of the checklist workbook. Full steps: [`pq-aws-scan/README.md`](post-quantum-aws-scan/scripts/pq-aws-scan/README.md).
 
 ### Azure, in Cloud Shell (Bash)
 
@@ -65,6 +65,12 @@ The post-quantum columns need OpenSSL 3.5 or later, or a Node.js built with it (
 ```
 python3 -I post-quantum-aws-scan/scripts/summarize_results.py pq-aws-scan-results-STAMP.zip
 python3 -I post-quantum-azure-scan/scripts/summarize_results.py pq-azure-scan-results-STAMP.zip
+```
+
+Each results folder holds `Post-Quantum-Readiness-Checklist.xlsx` with its findings on the Findings tab. To put an AWS run and an Azure run in one workbook:
+
+```
+python3 -I post-quantum-aws-scan/scripts/pq-aws-scan/lib/make-workbook.py --results pq-aws-scan-results-STAMP --results pq-azure-scan-results-STAMP --out Post-Quantum-Readiness-Checklist.xlsx
 ```
 
 `references/reading-results.md` in each folder explains the triage order, what the rules cover and miss, and the algorithm targets. `MANUAL-CHECKS.md` in each package lists what a script cannot see.

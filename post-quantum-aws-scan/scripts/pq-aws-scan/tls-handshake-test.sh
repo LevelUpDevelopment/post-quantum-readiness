@@ -3,6 +3,8 @@
 #   the TLS version and cipher a client gets, which TLS versions are accepted,
 #   whether the hybrid post-quantum key exchange groups are accepted,
 #   and the server certificate's key type, signature and expiry.
+# When the host list sits in a scan results folder, it also adds one row per host to the Findings tab of
+# Post-Quantum-Readiness-Checklist.xlsx in that folder.
 #
 # It only connects to the hosts in the file you give it. It sends no data and signs in to nothing.
 #
@@ -23,7 +25,7 @@ T="${CONNECT_TIMEOUT:-10}"
 die() { printf 'STOPPED: %s\n' "$*" >&2; exit 1; }
 
 [ -f "$LIST" ] || die "No host list found at $LIST. Give the path to endpoints.txt from the scan results."
-command -v "$OPENSSL" >/dev/null 2>&1 || die "OpenSSL was not found. Azure Cloud Shell has it built in."
+command -v "$OPENSSL" >/dev/null 2>&1 || die "OpenSSL was not found. AWS CloudShell and Azure Cloud Shell have it built in."
 
 TIMEOUT_BIN=""
 if [ "${NO_TIMEOUT_BIN:-0}" != "1" ]; then
@@ -180,7 +182,8 @@ while IFS= read -r line || [ -n "$line" ]; do
   cipher="$(printf '%s\n' "$base" | sed -n 's/^New, [A-Za-z0-9.]*, Cipher is \(.*\)$/\1/p' | head -1)"
   kx="$(printf '%s\n' "$base" | sed -n 's/^Negotiated TLS1\.3 group: *//p' | head -1)"
   if [ -z "$kx" ]; then
-    kx="$(printf '%s\n' "$base" | sed -n 's/^Server Temp Key: *//p' | head -1 | sed 's/, [0-9]* bits$//')"
+    # OpenSSL 3.5 labels this line "Peer Temp Key". Older versions say "Server Temp Key".
+    kx="$(printf '%s\n' "$base" | sed -n -e 's/^Peer Temp Key: *//p' -e 's/^Server Temp Key: *//p' | head -1 | sed 's/, [0-9]* bits$//')"
   fi
   sigtype="$(printf '%s\n' "$base" | sed -n 's/^Peer signature type: *//p' | head -1)"
   sigdigest="$(printf '%s\n' "$base" | sed -n 's/^Peer signing digest: *//p' | head -1)"
@@ -243,9 +246,17 @@ printf '\nTested %s hosts: %s accept a hybrid post-quantum group, %s are classic
   "$TOTAL" "$N_PQ" "$N_CLASSICAL" "$N_UNTESTED" "$N_DOWN"
 printf 'Results: %s\n' "$RESULT"
 
-# If the list sits in a scan results folder, refresh that folder's zip so one file holds everything.
+# If the list sits in a scan results folder, add the hosts to the checklist workbook and refresh that
+# folder's zip so one file holds everything.
 case "$(basename "$OUTDIR")" in
   pq-aws-scan-results-*|pq-azure-scan-results-*)
+    if command -v python3 >/dev/null 2>&1 && [ -f "$HERE/lib/make-workbook.py" ] && [ -f "$OUTDIR/first-pass-findings.csv" ]; then
+      if python3 -I "$HERE/lib/make-workbook.py" --results "$OUTDIR" >/dev/null 2>&1; then
+        printf 'Checklist: %s/Post-Quantum-Readiness-Checklist.xlsx (hostnames added to the Findings tab)\n' "$OUTDIR"
+      else
+        printf 'The checklist workbook could not be refreshed. tls-handshake-results.csv holds the results.\n'
+      fi
+    fi
     if command -v zip >/dev/null 2>&1; then
       ( cd "$(dirname "$OUTDIR")" && rm -f "$(basename "$OUTDIR").zip" && zip -q -r "$(basename "$OUTDIR").zip" "$(basename "$OUTDIR")" ) \
         && printf 'File to send back: %s.zip\n' "$OUTDIR"

@@ -17,7 +17,7 @@
 
 set -u
 
-VERSION="2026-12-03"
+VERSION="2026-12-04"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 # The complete list of AWS CLI commands this script can run. All of them only read.
@@ -138,6 +138,7 @@ Usage: bash scan.sh [options]
   --help                Show this text
 
 The scan only reads. It writes a results folder and a zip file next to where you run it.
+The folder holds Post-Quantum-Readiness-Checklist.xlsx with the findings filled in.
 EOF
 }
 
@@ -501,12 +502,14 @@ say "    account-wide: $(cat "$G"/*.ndjson 2>/dev/null | wc -l | tr -d ' ') rows
 # ---- part 2: every region, several at a time ------------------------------------------------
 say ""
 say "Part 2 of 4: $REGION_COUNT regions, $PARALLEL at a time"
-running=0
+say "    A group of regions takes several minutes in CloudShell. Each region's line appears when it is done."
+running=0; batch=""
 for region in $REGIONS; do
   scan_region "$region" &
-  running=$((running + 1))
-  if [ "$running" -ge "$PARALLEL" ]; then wait; running=0; fi
+  running=$((running + 1)); batch="$batch $region"
+  if [ "$running" -ge "$PARALLEL" ]; then say "    started:$batch"; wait; running=0; batch=""; fi
 done
+if [ -n "$batch" ]; then say "    started:$batch"; fi
 wait
 
 # Bring every region's rows together: one file per check.
@@ -622,7 +625,6 @@ add_hosts detail/opensearch-domain-details       '.[] | select(.inVpc != true) |
 N_HOSTS="$(grep -vc '^#' "$OUT/endpoints.txt" 2>/dev/null)"; N_HOSTS="${N_HOSTS:-0}"
 
 FINISHED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-N_ERRORS="$(grep -c . "$OUT/errors.log" 2>/dev/null)"; N_ERRORS="${N_ERRORS:-0}"
 N_NOTES="$(grep -c . "$OUT/notes.log" 2>/dev/null)"; N_NOTES="${N_NOTES:-0}"
 sort "$TMP/commands.log" | uniq -c | sed 's/^ *//' > "$TMP/commands.count"
 
@@ -634,6 +636,22 @@ jq -n --arg version "$VERSION" --arg started "$STARTED" --arg finished "$FINISHE
         regions: ($regions | split(" ")), homeRegion: $home, awsCli: ($cli | split("\n")[0]),
         commandsRun: ($commands | split("\n") | map(select(length > 0)))}' > "$OUT/manifest.json" 2>/dev/null
 
+# The checklist workbook: the findings above on the Findings tab of the Post-Quantum Readiness Checklist.
+# make-workbook.py reads only the files in the results folder and talks to nothing.
+WORKBOOK_NAME="Post-Quantum-Readiness-Checklist.xlsx"
+WORKBOOK=""
+if ! command -v python3 >/dev/null 2>&1; then
+  say "    python3 was not found, so $WORKBOOK_NAME was not written. first-pass-findings.csv holds the same rows."
+elif [ ! -f "$HERE/lib/make-workbook.py" ] || [ ! -f "$HERE/lib/checklist-template.json" ]; then
+  say "    lib/make-workbook.py or lib/checklist-template.json is missing, so $WORKBOOK_NAME was not written."
+elif python3 -I "$HERE/lib/make-workbook.py" --results "$OUT" > /dev/null 2> "$TMP/err.txt"; then
+  WORKBOOK="$OUT/$WORKBOOK_NAME"
+else
+  printf 'checklist workbook: %s\n' "$(errline "$TMP/err.txt")" >> "$OUT/errors.log"
+  say "    $WORKBOOK_NAME could not be written (see errors.log). first-pass-findings.csv holds the same rows."
+fi
+N_ERRORS="$(grep -c . "$OUT/errors.log" 2>/dev/null)"; N_ERRORS="${N_ERRORS:-0}"
+
 {
   printf 'Post-quantum readiness scan for AWS, version %s\n' "$VERSION"
   printf 'Started %s, finished %s (UTC)\n' "$STARTED" "$FINISHED"
@@ -642,6 +660,7 @@ jq -n --arg version "$VERSION" --arg started "$STARTED" --arg finished "$FINISHE
   printf 'Checks: %s run, %s failed somewhere\n' "$CHECK_TOTAL" "$CHECK_FAILED"
   printf 'First-pass findings: %s high, %s medium, %s low\n' "$N_HIGH" "$N_MED" "$N_LOW"
   printf 'Hostnames listed for the handshake test: %s\n' "$N_HOSTS"
+  if [ -n "$WORKBOOK" ]; then printf 'Checklist workbook: %s\n' "$WORKBOOK_NAME"; else printf 'Checklist workbook: not written\n'; fi
   printf 'Lines in errors.log: %s\n' "$N_ERRORS"
   printf 'Lines in notes.log (services not offered in a region): %s\n\n' "$N_NOTES"
   printf 'Rows per file\n'
@@ -666,7 +685,8 @@ say "  Hostnames to test:   $N_HOSTS"
 say "  Errors logged:       $N_ERRORS (errors.log lists each one; a failed step does not stop the rest)"
 say ""
 say "  Results folder: $OUT"
+if [ -n "$WORKBOOK" ]; then say "  Checklist:      $WORKBOOK"; fi
 if [ -n "$ZIP" ]; then say "  File to send back: $ZIP"; fi
 say ""
-say "Next: test the hostnames from the outside."
+say "Next: test the hostnames from the outside. The test adds its rows to the checklist and refreshes the zip."
 say "  bash \"$HERE/tls-handshake-test.sh\" \"$OUT/endpoints.txt\""

@@ -107,6 +107,12 @@ If the scan says the workbook was not written, the machine has no `python3`. Eve
 python3 lib/make-workbook.py --results pq-azure-scan-results-20261203-170017
 ```
 
+The same script reads results from the AWS scan too. To put an Azure run and an AWS run in one workbook, name both folders and say where to write it:
+
+```
+python3 lib/make-workbook.py --results pq-azure-scan-results-STAMP --results pq-aws-scan-results-STAMP --out Post-Quantum-Readiness-Checklist.xlsx
+```
+
 ## How to read the results
 
 **Status words**

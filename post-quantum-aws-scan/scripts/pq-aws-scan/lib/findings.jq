@@ -82,7 +82,10 @@ def r_cloudfront:
      else empty end),
     (if inlist(["SSLv3", "TLSv1", "TLSv1_2016", "TLSv1.1_2016"]; ($d.minimumTls | str)) then
        row("Medium"; $res; "Not enforced"; "Minimum viewer TLS is " + ($d.minimumTls | str);
-           "Raise the security policy to TLSv1.2_2021 or newer"; "2 TLS 1.3"; "CloudFront"; "global"; "You")
+           (if $d.defaultCertificate == true
+            then "CloudFront fixes the minimum at TLSv1 while a distribution uses the default cloudfront.net certificate. Give it your own domain name and certificate, then choose the security policy TLSv1.2_2021 or newer"
+            else "Raise the security policy to TLSv1.2_2021 or newer" end);
+           "2 TLS 1.3"; "CloudFront"; "global"; "You")
      else empty end),
     ($d.origins[]? | . as $o
      | if ($o.protocolPolicy | str) == "http-only" then
