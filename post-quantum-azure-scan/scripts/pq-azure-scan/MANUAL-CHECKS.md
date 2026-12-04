@@ -6,16 +6,21 @@ The scan reads Azure's control plane and tests public hostnames. Everything belo
 
 | Check | Where to look | What to record |
 |---|---|---|
+| Owner and roadmap | Leadership and the security program | Who is accountable for the migration, who is on the working group, the budget, and a roadmap with dates |
 | Product list | Firewalls, VPN appliances, switches, wireless controllers, hardware security modules, servers | Make, model, version or patch level, owner, which algorithms it uses |
 | Long-lived data | Every system in the results | Whether it holds data that must stay confidential for ten years or more. That data is exposed to "collect now, decrypt later" |
 | Importance | Every system in the results | Whether it is mission critical, faces the internet, or is widely depended on |
 | The other end of each VPN tunnel | The on-premises firewall or VPN device | IKE version, encryption, integrity and Diffie-Hellman group actually negotiated. Flag groups 22 to 24, any group under 3072 bits, and ECP256 |
 | Wi-Fi | Wireless controller | WPA2 or WPA3, the sign-in method, and the key type of the RADIUS server certificate |
 | SSH | Servers and network devices | Host key types and key exchange algorithms. `sshd -T \| grep -i -E 'kex\|hostkey'` shows both on Linux |
+| Remote access and support tools | Bastion, Azure Virtual Desktop, remote desktop gateways, remote support agents, vendor access, out-of-band management | Protocol, TLS version and certificate, sign-in method, whether sessions are logged. The scan counts Bastion hosts and host pools by type but reads no settings for them |
 | Sign-in methods | Entra admin center, Authentication methods | Certificate-based sign-in and the authorities it trusts, passkeys, smart cards, Windows Hello for Business |
 | Federated sign-in | Entra domains, AD FS if present | Token signing certificate key type, size and expiry |
 | On-premises Active Directory | Domain controllers | Kerberos encryption types still allowed (RC4), LDAPS certificates, NTLM use |
 | Secrets outside Key Vault | Pipelines, scripts, configuration files, password managers | Where long-lived keys and passwords are kept and who rotates them |
+| Backups outside Azure | Backup software, tapes, offsite copies, backups of SaaS data | Encryption algorithm, who holds the key, how long copies are kept, whether they are locked against deletion. The scan lists Recovery Services and Backup vaults |
+| Email, file and chat suites | Microsoft 365, Google Workspace and similar | Labels that encrypt and who holds the Rights Management key (`Get-AipServiceKeys`), external sharing, each provider's post-quantum dates |
+| File exchanges with partners | Logic Apps integration accounts, EDI and file transfer products, bank and payroll links | Protocol, certificates and keys on both sides, encryption and signing algorithms, the partner's contact and how much notice a change needs |
 | Cryptography in your own code | Source repositories | Libraries and algorithms the code calls directly, and any hard-coded key sizes or curves |
 
 ## Action 2: TLS 1.3
@@ -27,6 +32,7 @@ The scan reads Azure's control plane and tests public hostnames. Everything belo
 | Backend hops | Front Door to origin, Application Gateway to backend, service to service | Post-quantum key exchange at the edge covers client to edge only. Record what each inner hop uses |
 | Outbound connections | Application runtimes and TLS libraries | Version of .NET, Java, OpenSSL and similar. A client has to offer a hybrid group for one to be used |
 | Database clients | Drivers and connection strings | Whether encryption is required by the client, and the driver version |
+| Email in transit | DNS records and Exchange Online connectors | MTA-STS and TLS reporting records, whether TLS is required with partners, and what a handshake to each MX host negotiates. The Checklist tab has the commands |
 
 ## Action 3: certificate authorities and roots of trust
 
@@ -43,7 +49,7 @@ The scan reads Azure's control plane and tests public hostnames. Everything belo
 | Certificates outside Key Vault | Servers, appliances, load balancers, device management | Key type, size, signature algorithm, issuer, expiry, owner |
 | Trust stores and pinned certificates | Applications that ship their own certificate bundle or pin a key | What is pinned and how it gets updated |
 | Code signing | Build pipelines, scripts, installers, drivers | Who signs, with what key type, and where the key is held |
-| Email | DNS and mail gateway | DKIM key size, S/MIME certificates, whether TLS is required on mail connectors |
+| Email signing | DNS and mail gateway | DKIM key size and S/MIME certificates. TLS for mail in transit is under action 2 |
 | DNS signing | Registrar and any DNS host other than Azure | DNSSEC algorithm. Azure DNS signs with ECDSA P-256, which Microsoft controls |
 
 ## Action 5: updates

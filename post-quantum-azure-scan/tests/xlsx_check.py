@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks on the checklist workbook, for run-tests.sh. Standard library only.
 
-  xlsx_check.py blank WORKBOOK                       a blank checklist: five tabs, 49 checks, nothing on Findings
+  xlsx_check.py blank WORKBOOK                       a blank checklist: five tabs, 55 checks, nothing on Findings
   xlsx_check.py filled WORKBOOK RESULTS [HOSTS]      Findings holds the rows of first-pass-findings.csv, in order
                                                      within each priority, plus HOSTS rows from the handshake test
   xlsx_check.py same WORKBOOK_A WORKBOOK_B           both hold the same parts (the zip bytes may differ)
@@ -24,8 +24,9 @@ FINDINGS_HEADER = ["Priority", "Resource", "Post-quantum status", "Current crypt
                    "Service or product", "Account, subscription or site", "Region", "Controlled by", "Owner",
                    "Target date", "On NSA flag list", "Long-lived data", "Internet-facing",
                    "Mission critical or widely depended on", "Notes"]
-ACTIONS = {"1 Inventory": 16, "2 TLS 1.3": 11, "3 CAs and roots of trust": 3, "4 Certificates and signing": 6,
+ACTIONS = {"1 Inventory": 21, "2 TLS 1.3": 12, "3 CAs and roots of trust": 3, "4 Certificates and signing": 6,
            "5 Updates": 7, "6 Triage and detection": 6}
+CHECKS = sum(ACTIONS.values())   # 55; the checks start on row 8 of the Checklist tab
 
 
 def column(ref):
@@ -74,13 +75,13 @@ def check_shape(tabs):
     if row_values(checklist, 7, 3) != ["Done", "NSA action", "What to track"]:
         problems.append("row 7 of the Checklist tab is not the header")
     actions = {}
-    for number in range(8, 8 + 49):
+    for number in range(8, 8 + CHECKS):
         action = row_values(checklist, number, 2)[1]
         actions[action] = actions.get(action, 0) + 1
     if actions != ACTIONS:
-        problems.append("the 49 checks are not grouped as expected: %s" % actions)
-    if 57 in checklist["rows"]:
-        problems.append("the Checklist tab has more than 49 checks")
+        problems.append("the %d checks are not grouped as expected: %s" % (CHECKS, actions))
+    if 8 + CHECKS in checklist["rows"]:
+        problems.append("the Checklist tab has more than %d checks" % CHECKS)
     if checklist["formulas"] != ["C3"] or any(tabs[name]["formulas"] for name in TABS[1:]):
         problems.append("the only formula should be the progress count in Checklist C3")
     if row_values(checklist, 6, 2)[1] != "Scan results":

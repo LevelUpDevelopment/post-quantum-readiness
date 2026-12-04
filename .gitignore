@@ -7,6 +7,9 @@ tls-handshake-results.csv
 errors.log
 endpoints.txt
 
+# Private editions of the checklist (your own rows, your own systems) live here and stay out of the repo
+/local/
+
 # Built hand-off packages
 pq-aws-scan.zip
 pq-azure-scan.zip

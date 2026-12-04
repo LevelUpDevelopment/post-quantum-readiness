@@ -1,7 +1,7 @@
 {
  "name": "Post-Quantum Readiness Checklist",
- "snapshot": "2026-12-03",
- "note": "A copy of the master checklist sheet as it stood on the snapshot date. The Done tick boxes of the sheet become a Yes dropdown here, and row 6 of the Checklist tab is added for the scan's results.",
+ "snapshot": "2026-12-04",
+ "note": "Started as a copy of the master checklist sheet as it stood on 2026-12-03. Six checks were added on 2026-12-04: owner and roadmap, remote access and support tools, backups, email and file suites, partner file exchanges, and email in transit. The Done tick boxes of the sheet become a Yes dropdown here, and row 6 of the Checklist tab is added for the scan's results.",
  "sheets": [
   {
    "name": "Checklist",
@@ -39,6 +39,16 @@
     "Priority if it fails"
    ],
    "rows": [
+    [
+     "1 Inventory",
+     "Owner, working group and roadmap",
+     "Who is accountable for the migration, who is on the working group (IT, security, operations, purchasing, legal), the budget, a dated roadmap with milestones, and who gets progress reports",
+     "A named executive owner; a roadmap with dates, built from this inventory and reviewed on a set schedule; budget for upgrades and hardware refresh in the planning cycle",
+     "Not applicable",
+     "Not applicable",
+     "The 2023 factsheet from CISA, NSA and NIST, Quantum-Readiness: Migration to Post-Quantum Cryptography, asks for a quantum-readiness roadmap. Keep the plan where your other security programs are tracked, and use the Mitigation plan tab for systems that cannot move yet.",
+     "Not applicable"
+    ],
     [
      "1 Inventory",
      "Accounts, subscriptions, sites and SaaS in scope",
@@ -121,6 +131,16 @@
     ],
     [
      "1 Inventory",
+     "Remote access and support tools",
+     "Every way an administrator, vendor or support tool reaches your systems from outside: bastions and jump hosts, remote desktop gateways, virtual desktops, session brokers, remote support agents and out-of-band management. For each: protocol, TLS version and certificate, sign-in method, and whether sessions are logged",
+     "One brokered path with phishing-resistant sign-in that meets the TLS target; no remote desktop, VNC or management port open to the internet; vendor access approved for each session, time-limited and logged; each tool's vendor asked for its post-quantum plan",
+     "aws ssm describe-sessions --state History --max-results 50 --query 'Sessions[].[Target,Owner,StartDate]'; session settings, if set: aws ssm get-document --name SSM-SessionManagerRunShell --query Content (KMS key and log encryption); aws ec2 describe-instance-connect-endpoints --query 'InstanceConnectEndpoints[].[InstanceConnectEndpointId,VpcId,State]'; aws workspaces describe-workspace-directories --query 'Directories[].[DirectoryId,EndpointEncryptionMode]'; aws appstream describe-fleets --query 'Fleets[].[Name,State]'. Systems Manager is not on AWS's post-quantum readiness list as of November 2026. Client VPN is in the VPN row.",
+     "Resource Graph: resources | where type in~ ('microsoft.network/bastionhosts','microsoft.desktopvirtualization/hostpools') | project name, type, resourceGroup. Just-in-time VM access is in Defender for Cloud. RDP and SSH rules open to the internet are in the internet-facing row.",
+     "Remote Desktop Gateway, Citrix and Horizon; remote support agents on servers and PCs (ScreenConnect, TeamViewer, AnyDesk, BeyondTrust, Splashtop), found through the software inventory in device management; vendor accounts on the VPN and vendor access into plant or building networks; out-of-band management (iDRAC, iLO, IPMI) and KVM over IP",
+     "Medium; High if a remote access port is open to the internet"
+    ],
+    [
+     "1 Inventory",
      "Wi-Fi",
      "Security mode of each network (WPA2 or WPA3, Personal or Enterprise), EAP method, RADIUS server certificate, controller and access point firmware",
      "WPA3-Enterprise in 192-bit mode, which uses P-384, AES-256 and SHA-384; shared-password networks kept away from anything sensitive",
@@ -177,6 +197,36 @@
      "aws ec2 get-ebs-encryption-by-default; aws rds describe-db-instances --query 'DBInstances[].[DBInstanceIdentifier,StorageEncrypted]'; per bucket: aws s3api get-bucket-encryption --bucket NAME; aws efs describe-file-systems --query 'FileSystems[].[Name,Encrypted]'; aws elasticache describe-replication-groups --query 'ReplicationGroups[].[ReplicationGroupId,AtRestEncryptionEnabled]'",
      "Resource Graph: resources | where type =~ 'microsoft.storage/storageaccounts' | project name, properties.encryption.keySource; resources | where type =~ 'microsoft.compute/virtualmachines' | project name, properties.securityProfile.encryptionAtHost. CLI: az sql db tde show -g RG -s SERVER -d DB",
      "Laptop disk encryption (BitLocker defaults to 128-bit), on-premises databases, file servers and NAS, backup media and offsite copies",
+     "Medium"
+    ],
+    [
+     "1 Inventory",
+     "Backups, snapshots and archives",
+     "Where each backup, snapshot and archive is kept, its encryption algorithm, who holds the key, how long it is kept, whether it is locked against deletion, and how copies travel to another region, account or site",
+     "AES-256 with a key you can account for; nothing unencrypted; locked or immutable copies for the systems that matter; copies travel over links that meet the TLS target. Backups are the longest-lived copies of your data, so they set how long today's keys have to hold.",
+     "aws backup list-backup-vaults --query 'BackupVaultList[].[BackupVaultName,VaultType,EncryptionKeyType,Locked,NumberOfRecoveryPoints]'; aws backup list-backup-plans --query 'BackupPlansList[].BackupPlanName'; unencrypted snapshots: aws ec2 describe-snapshots --owner-ids self --query 'Snapshots[?!Encrypted].[SnapshotId,StartTime]'; aws rds describe-db-snapshots --query 'DBSnapshots[?!Encrypted].DBSnapshotIdentifier'; aws rds describe-db-cluster-snapshots --query 'DBClusterSnapshots[?!StorageEncrypted].DBClusterSnapshotIdentifier'",
+     "Resource Graph: resources | where type in~ ('microsoft.recoveryservices/vaults','microsoft.dataprotection/backupvaults') | project name, type, securitySettings=properties.securitySettings, encryption=properties.encryption. Snapshots: resources | where type =~ 'microsoft.compute/snapshots' | project name, properties.encryption.type",
+     "Backup software and appliances (Veeam, Commvault, Rubrik, Cohesity): job encryption setting, algorithm, and where the key or passphrase is kept; tapes and offsite copies; backups of SaaS data; database dumps and exports left on file shares",
+     "Medium; High if a backup is unencrypted"
+    ],
+    [
+     "1 Inventory",
+     "Email, file and chat suites (Microsoft 365, Google Workspace)",
+     "Tenants and the services in use (mail, files, chat, meetings), which labels or policies encrypt content and who holds the keys, external sharing and guest access, legacy protocols still allowed, and what each provider says about post-quantum",
+     "Long-lived sensitive content identified and labeled; keys you can account for; sharing outside the organization limited to what the data's secrecy period allows; each provider's post-quantum dates on file. Label encryption in Microsoft 365 wraps each file's key with an RSA 2048-bit tenant key, so record labeled files that leave the organization as exposed to harvest now, decrypt later.",
+     "WorkMail, if used: aws workmail list-organizations --query 'OrganizationSummaries[].[Alias,DefaultMailDomain,State]'. Otherwise not applicable.",
+     "Microsoft 365 signs in through the same Entra tenant, which the sign-in row covers. A Rights Management key you brought yourself sits in Key Vault and shows in its key list.",
+     "Microsoft 365: Purview sensitivity labels that encrypt; the Rights Management tenant key (Get-AipServiceKeys shows whether Microsoft or you manage it); Customer Key and Double Key Encryption if used; the Teams end-to-end encryption policy; SharePoint and OneDrive external sharing. Google Workspace: client-side encryption and its key service, S/MIME, external sharing. Also Slack, Zoom, Box, Dropbox and similar.",
+     "Medium"
+    ],
+    [
+     "1 Inventory",
+     "File exchanges with partners (EDI, AS2, SFTP, PGP)",
+     "Each partner connection: protocol (AS2, SFTP, FTPS, HTTPS API, punchout), the certificates and keys on both sides with type, size and expiry, encryption and signing algorithms, PGP key types, the partner's technical contact, and how much notice a change needs",
+     "Transport meets the TLS and SSH targets; certificates and PGP keys on RSA 3072 bits or more or P-384; AES-256 for message encryption and SHA-384 or SHA-512 for signing, with 3DES and SHA-1 turned off; a change window agreed with each partner, because both sides have to change together",
+     "Transfer Family AS2: aws transfer list-connectors --query 'Connectors[].ConnectorId', then aws transfer describe-connector --connector-id ID --query 'Connector.As2Config.[EncryptionAlgorithm,SigningAlgorithm,MdnSigningAlgorithm]'; aws transfer list-certificates --query 'Certificates[].[CertificateId,Usage,Status,InactiveDate]'; aws transfer list-agreements --server-id ID. B2B Data Interchange: aws b2bi list-partnerships --query 'partnerships[].name'. AS2 is not on AWS's post-quantum readiness list as of November 2026. SFTP servers are in the SSH row.",
+     "Logic Apps integration accounts hold AS2, X12 and EDIFACT agreements and partner certificates. Resource Graph: resources | where type =~ 'microsoft.logic/integrationaccounts' | project name, sku=sku.name, then Agreements and Certificates on each account in the portal. Storage SFTP is in the SSH row.",
+     "EDI and managed file transfer products (Cleo, GoAnywhere, MOVEit, Axway, IBM Sterling); bank, payroll and benefits file links; punchout and supplier portals; PGP keys: gpg --list-keys --with-colons shows each key's algorithm and size",
      "Medium"
     ],
     [
@@ -277,6 +327,16 @@
      "aws opensearch list-domain-names, then aws opensearch describe-domain --domain-name NAME --query 'DomainStatus.DomainEndpointOptions.TLSSecurityPolicy'; aws iot list-domain-configurations; aws transfer describe-server --server-id ID --query Server.SecurityPolicyName; aws kafka list-clusters-v2",
      "The coalesce query in the row above lists every Azure resource with a minimum TLS setting, including Service Bus, Event Hubs and Event Grid",
      "SaaS products with a configurable TLS floor or a custom domain",
+     "Medium"
+    ],
+    [
+     "2 TLS 1.3",
+     "Email in transit",
+     "For each mail domain: the MX hosts and who runs them, whether TLS is required or only attempted in each direction, the minimum TLS version, MTA-STS, TLS reporting and DANE records, connectors that force TLS with named partners, and any S/MIME, PGP or portal message encryption with its key types",
+     "TLS 1.2 or later on every mail hop and 1.3 where the provider offers it; MTA-STS in enforce mode with TLS reporting on; forced TLS with partners who exchange sensitive mail; a post-quantum hybrid group negotiated where the provider offers one. Mail in transit is easy to record and often holds long-lived secrets, which makes it a prime harvest now, decrypt later target.",
+     "SES sending: aws sesv2 list-configuration-sets, then aws sesv2 get-configuration-set --configuration-set-name NAME --query DeliveryOptions.TlsPolicy (REQUIRE or OPTIONAL). SES receiving: aws ses describe-active-receipt-rule-set --query 'Rules[].[Name,TlsPolicy]'. Mail Manager: aws mailmanager list-ingress-points, then aws mailmanager get-ingress-point --ingress-point-id ID --query TlsPolicy. SES is not on AWS's post-quantum readiness list as of November 2026.",
+     "Azure Communication Services email: resources | where type startswith 'microsoft.communication/' | project name, type. Exchange Online is under Everything else.",
+     "DNS: nslookup -type=mx DOMAIN; nslookup -type=txt _mta-sts.DOMAIN; nslookup -type=txt _smtp._tls.DOMAIN. Handshake, with OpenSSL 3.5 or later and from a network that allows outbound port 25: openssl s_client -starttls smtp -connect MXHOST:25 -groups SecP384r1MLKEM1024:X25519MLKEM768:SecP256r1MLKEM768 </dev/null 2>/dev/null | grep -E 'Negotiated TLS1.3 group|Cipher is' (no output means the host accepted none of the three groups). Exchange Online: Get-InboundConnector | fl Name,RequireTls and Get-OutboundConnector | fl Name,TlsSettings. Google Workspace: the secure transport (TLS) compliance setting. Mail gateways and on-premises mail servers.",
      "Medium"
     ],
     [
