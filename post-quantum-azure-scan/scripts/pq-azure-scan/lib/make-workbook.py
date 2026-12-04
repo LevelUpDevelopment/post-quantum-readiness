@@ -4,9 +4,15 @@
   python3 make-workbook.py --out FILE                  a blank checklist
   python3 make-workbook.py --results RESULTS_FOLDER    the checklist with the scan's findings on the Findings tab,
                                                        written into that folder (or to --out)
+  python3 make-workbook.py --results A --results B --out FILE
+                                                       one checklist that holds the findings of several scans,
+                                                       for example an AWS run and an Azure run
+
+The same script ships with the AWS scan and the Azure scan. It tells which of the two a results folder
+came from by the manifest the scan wrote there.
 
 It only reads local files: checklist-template.json next to this script and, with --results,
-first-pass-findings.csv, tls-handshake-results.csv, manifest.json and errors.log in that folder.
+first-pass-findings.csv, tls-handshake-results.csv, manifest.json and errors.log in each folder.
 It connects to nothing and needs only the Python 3 standard library.
 """
 import argparse
@@ -44,18 +50,36 @@ PALETTE = [
 ]
 COLOUR_ID = {name: i for i, (name, _, _) in enumerate(PALETTE)}
 
-# Hostnames on a front end that Microsoft runs for every customer: suffix, service, who controls the TLS settings.
-FRONT_ENDS = [
-    (".azurewebsites.net", "App Service", "Provider"),
-    (".azurecontainerapps.io", "Container Apps", "Provider"),
-    (".azurefd.net", "Front Door", "Provider"),
-    (".azureedge.net", "Azure CDN", "Provider"),
-    (".azure-api.net", "API Management", "Provider"),
-    (".redis.cache.windows.net", "Azure Cache for Redis", "Provider"),
-    (".vault.azure.net", "Key Vault", "Provider"),
-    (".core.windows.net", "Storage account", "Provider"),
-    (".cloudapp.azure.com", "Public IP name", "You"),
-]
+# Hostnames on a front end that the cloud provider runs: how the name ends (a pattern that itself ends with a dot
+# may sit anywhere in the name), the service, and who controls the TLS settings. The first match wins.
+FRONT_ENDS = {
+    "Azure": [
+        (".azurewebsites.net", "App Service", "Provider"),
+        (".azurecontainerapps.io", "Container Apps", "Provider"),
+        (".azurefd.net", "Front Door", "Provider"),
+        (".azureedge.net", "Azure CDN", "Provider"),
+        (".azure-api.net", "API Management", "Provider"),
+        (".redis.cache.windows.net", "Azure Cache for Redis", "Provider"),
+        (".vault.azure.net", "Key Vault", "Provider"),
+        (".core.windows.net", "Storage account", "Provider"),
+        (".cloudapp.azure.com", "Public IP name", "You"),
+    ],
+    "AWS": [
+        (".cloudfront.net", "CloudFront", "You"),
+        (".elb.amazonaws.com", "Load balancer", "You"),
+        (".execute-api.", "API Gateway", "You"),
+        (".es.amazonaws.com", "OpenSearch", "You"),
+        (".elasticbeanstalk.com", "Elastic Beanstalk", "You"),
+        (".awsapprunner.com", "App Runner", "Provider"),
+        (".amazonaws.com", "AWS service endpoint", "Provider"),
+    ],
+}
+PROVIDER = {"Azure": "Microsoft", "AWS": "AWS"}
+# What to do about TLS 1.0 and 1.1 where the usual step does not apply, by service.
+OLD_TLS_STEP = {
+    "CloudFront": "CloudFront fixes the minimum at TLSv1 on a cloudfront.net name. Serve the site from your own domain "
+                  "name and certificate, then choose the security policy TLSv1.2_2021 or newer",
+}
 GROUPS = ["SecP384r1MLKEM1024", "X25519MLKEM768", "SecP256r1MLKEM768"]
 
 _ILLEGAL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
@@ -318,7 +342,29 @@ def scan_rows(folder, width):
     return [(row + [""] * width)[:width] for row in rows if row[0] in PRIORITIES]
 
 
-def handshake_rows(folder):
+def read_manifest(folder):
+    try:
+        with open(os.path.join(folder, "manifest.json"), encoding="utf-8") as handle:
+            manifest = json.load(handle)
+    except (OSError, ValueError):
+        manifest = {}
+    return manifest if isinstance(manifest, dict) else {}
+
+
+def platform_of(folder):
+    """AWS or Azure: from the manifest the scan wrote, or failing that from the name of the folder."""
+    said = "%s %s" % (read_manifest(folder).get("scan", ""), os.path.basename(os.path.abspath(folder)))
+    return "AWS" if re.search(r"(?i)\baws\b", said.replace("-", " ")) else "Azure"
+
+
+def front_end(host, platform):
+    for pattern, name, who in FRONT_ENDS.get(platform, []):
+        if host.endswith(pattern) or (pattern.endswith(".") and pattern in host):
+            return name, who
+    return "Custom hostname", "You"
+
+
+def handshake_rows(folder, platform):
     """One Findings row per host the handshake test tried."""
     table = read_csv(os.path.join(folder, "tls-handshake-results.csv"))
     if len(table) < 2:
@@ -330,11 +376,7 @@ def handshake_rows(folder):
         host = h.get("host", "").strip().lower()
         if not host:
             continue
-        service, control = "Custom hostname", "You"
-        for suffix, name, who in FRONT_ENDS:
-            if host.endswith(suffix):
-                service, control = name, who
-                break
+        service, control = front_end(host, platform)
         status = h.get("post_quantum_status") or "Unconfirmed"
         accepted = [g for g in GROUPS if h.get(g) == "yes"]
         versions = [label for key, label in (("tls_1_3", "1.3"), ("tls_1_2", "1.2"), ("tls_1_1", "1.1"), ("tls_1_0", "1.0"))
@@ -362,27 +404,32 @@ def handshake_rows(folder):
             crypto.append("No TLS handshake from where the test ran")
 
         if old_tls:
-            steps.append("Turn off TLS 1.0 and 1.1 by raising the minimum TLS version")
+            steps.append(OLD_TLS_STEP.get(service, "Turn off TLS 1.0 and 1.1 by raising the minimum TLS version"))
         if reached and h.get("tls_1_3") == "no":
             steps.append("Turn on TLS 1.3")
         if not reached:
             steps.append(h.get("note") or "Test again from a machine that can reach this host")
         elif status == "PQ hybrid on" and h.get("meets_nsa_key_size") == "yes":
             steps.append("Key exchange meets NSA's size. The certificate is still classical, so track it with the certificates")
+        elif status == "PQ hybrid on" and control == "Provider":
+            steps.append("Key exchange is post-quantum but below NSA's size (ML-KEM-768). %s runs this front end, so "
+                         "record it and track %s's rollout. The certificate is still classical"
+                         % (PROVIDER[platform], PROVIDER[platform]))
         elif status == "PQ hybrid on":
             steps.append("Key exchange is post-quantum but below NSA's size (ML-KEM-768). Select SecP384r1MLKEM1024 where "
                          "the service offers it. The certificate is still classical")
         elif status == "Quantum-vulnerable" and control == "Provider":
-            steps.append("Microsoft runs this front end and offers no setting for key exchange groups. Record it and "
-                         "track Microsoft's rollout")
+            steps.append("%s runs this front end and offers no setting for key exchange groups. Record it and "
+                         "track %s's rollout" % (PROVIDER[platform], PROVIDER[platform]))
         elif status == "Quantum-vulnerable":
             steps.append("Choose a TLS policy with a hybrid post-quantum group where the service offers one. If it "
                          "offers none, record the gap and track the service")
         else:
             steps.append("Run the handshake test again on a machine with OpenSSL 3.5 or later")
 
+        # Old TLS versions rank Medium, the same as the scans' own rules for a minimum version that is set too low.
         if old_tls:
-            priority = "High"
+            priority = "Medium"
         elif not reached or status == "PQ hybrid on":
             priority = "Low"
         else:
@@ -392,57 +439,67 @@ def handshake_rows(folder):
         if h.get("post_quantum_tested_with"):
             note += ". Post-quantum test with: " + h["post_quantum_tested_with"]
         found.append([priority, host if port in ("", "443") else "%s:%s" % (host, port), status, ". ".join(crypto),
-                      ". ".join(steps), "2 TLS 1.3", "Azure", service, "", "", control, "", "", "", "", "", "", note])
+                      ". ".join(steps), "2 TLS 1.3", platform, service, "", "", control, "", "", "", "", "", "", note])
     return found
 
 
-def scan_note(folder, scan, handshake, findings):
-    manifest = {}
-    try:
-        with open(os.path.join(folder, "manifest.json"), encoding="utf-8") as handle:
-            manifest = json.load(handle)
-    except (OSError, ValueError):
-        pass
+def scan_note(folder, platform, handshake):
+    """What one results folder holds, as sentences for row 6 of the Checklist tab, and when its scan finished."""
+    manifest = read_manifest(folder)
     try:
         with open(os.path.join(folder, "errors.log"), encoding="utf-8", errors="replace") as handle:
             failed = sum(1 for line in handle if line.strip())
     except OSError:
         failed = 0
-    if not isinstance(manifest, dict):
-        manifest = {}
     created = str(manifest.get("finished", ""))
     if not re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", created):
         created = ""
     version = str(manifest.get("version", ""))
     if not re.match(r"^[0-9A-Za-z.-]{1,20}$", version):
         version = ""
-    count = dict((p, sum(1 for row in findings if row[0] == p)) for p in PRIORITIES)
-    parts = ["Azure scan%s%s." % (" finished " + created[:10] if created else "",
-                                  " (scan version %s)" % version if version else ""),
-             "Rows on the Findings tab: %d (%d high, %d medium, %d low)." % (len(findings), count["High"], count["Medium"], count["Low"])]
+    first = "%s scan%s%s." % (platform, " finished " + created[:10] if created else "",
+                              " (scan version %s)" % version if version else "")
+    rest = []
     if os.path.isfile(os.path.join(folder, "tls-handshake-results.csv")):
-        parts.append("Rows the handshake test added: %d." % len(handshake))
+        rest.append("Rows the handshake test added: %d." % len(handshake))
     else:
-        parts.append("The handshake test has not been run, so no hostname has been tested from the outside yet.")
+        rest.append("The handshake test has not been run, so no hostname has been tested from the outside yet.")
     if failed:
-        parts.append("Steps that failed: %d. They are listed in errors.log, and those parts are not covered." % failed)
-    parts.append("Owner, Target date and the yes or no columns are left for you. MANUAL-CHECKS.md lists what the scan cannot see.")
-    return " ".join(parts), created
+        rest.append("Steps that failed: %d. They are listed in errors.log, and those parts are not covered." % failed)
+    return first, rest, created
 
 
 # ---- main -------------------------------------------------------------------------------------
-def build(template, folder=None):
+def build(template, folders=()):
     by_name = dict((s["name"], s) for s in template["sheets"])
     findings, note = [], "None yet. scan.sh writes a copy of this workbook with its findings on the Findings tab."
     created = template.get("snapshot", "2026-01-01") + "T00:00:00Z"
-    counts = (0, 0)
-    if folder:
-        scan = scan_rows(folder, len(by_name["Findings"]["header"]))
-        handshake = handshake_rows(folder)
-        findings = sorted(scan + handshake, key=lambda row: PRIORITIES.index(row[0]))
-        note, finished = scan_note(folder, scan, handshake, findings)
-        created = finished or created
-        counts = (len(scan), len(handshake))
+    counts = [0, 0]
+    if folders:
+        said, finished_at = [], []
+        for folder in folders:
+            platform = platform_of(folder)
+            scan = scan_rows(folder, len(by_name["Findings"]["header"]))
+            handshake = handshake_rows(folder, platform)
+            findings += scan + handshake
+            counts[0] += len(scan)
+            counts[1] += len(handshake)
+            first, rest, finished = scan_note(folder, platform, handshake)
+            said.append((first, rest))
+            if finished:
+                finished_at.append(finished)
+        findings.sort(key=lambda row: PRIORITIES.index(row[0]))
+        count = dict((p, sum(1 for row in findings if row[0] == p)) for p in PRIORITIES)
+        total = "Rows on the Findings tab: %d (%d high, %d medium, %d low)." % (len(findings), count["High"],
+                                                                              count["Medium"], count["Low"])
+        if len(said) == 1:
+            parts = [said[0][0], total] + said[0][1]
+        else:
+            parts = [sentence for first, rest in said for sentence in [first] + rest] + [total]
+        parts.append("Owner, Target date and the yes or no columns are left for you. "
+                     "MANUAL-CHECKS.md lists what the scan cannot see.")
+        note = " ".join(parts)
+        created = max(finished_at) if finished_at else created
     sheets = []
     for index, spec in enumerate(template["sheets"]):
         if "top" in spec:
@@ -451,7 +508,7 @@ def build(template, folder=None):
         else:
             data = findings if spec["name"] == "Findings" else spec["rows"]
             sheets.append((table_sheet(spec, data, index == 0), 1 + len(data), 1))
-    return workbook_parts(template, sheets, created), counts
+    return workbook_parts(template, sheets, created), tuple(counts)
 
 
 def write(parts, path):
@@ -468,18 +525,21 @@ def write(parts, path):
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     parser = argparse.ArgumentParser(description="Write the Post-Quantum Readiness Checklist as an Excel workbook.")
-    parser.add_argument("--results", help="scan results folder; its findings go on the Findings tab")
-    parser.add_argument("--out", help="file to write (default: %s in the results folder)" % FILE_NAME)
+    parser.add_argument("--results", action="append", default=[],
+                        help="scan results folder; its findings go on the Findings tab. Give it once for each scan "
+                             "to put several scans in one workbook")
+    parser.add_argument("--out", help="file to write (default: %s in the first results folder)" % FILE_NAME)
     parser.add_argument("--template", default=os.path.join(here, "checklist-template.json"))
     args = parser.parse_args()
     if not args.results and not args.out:
         parser.error("give --results FOLDER, --out FILE, or both")
-    if args.results and not os.path.isdir(args.results):
-        parser.error("no results folder at %s" % args.results)
+    for folder in args.results:
+        if not os.path.isdir(folder):
+            parser.error("no results folder at %s" % folder)
     with open(args.template, encoding="utf-8") as handle:
         template = json.load(handle)
     parts, (from_scan, from_handshake) = build(template, args.results)
-    path = args.out or os.path.join(args.results, FILE_NAME)
+    path = args.out or os.path.join(args.results[0], FILE_NAME)
     write(parts, path)
     if args.results:
         print("%s: %d findings from the scan, %d from the handshake test" % (path, from_scan, from_handshake))

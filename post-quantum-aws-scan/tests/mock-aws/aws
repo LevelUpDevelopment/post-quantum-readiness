@@ -165,7 +165,9 @@ if cmd == "cloudfront list-distributions":
         return o
     def dist(did, domain, aliases, mintls, vpp, origins, enabled=True, extra=None):
         return {"Id": did, "DomainName": domain, "Aliases": {"Quantity": len(aliases), "Items": aliases}, "Enabled": enabled, "Status": "Deployed",
-                "HttpVersion": "HTTP2and3", "ViewerCertificate": {"MinimumProtocolVersion": mintls, "ACMCertificateArn": "arn:x", "SSLSupportMethod": "sni-only"},
+                "HttpVersion": "HTTP2and3",
+                "ViewerCertificate": ({"MinimumProtocolVersion": mintls, "ACMCertificateArn": "arn:x", "SSLSupportMethod": "sni-only"} if aliases else
+                                      {"MinimumProtocolVersion": "TLSv1", "CloudFrontDefaultCertificate": True, "SSLSupportMethod": "vip", "CertificateSource": "cloudfront"}),
                 "DefaultCacheBehavior": {"ViewerProtocolPolicy": vpp},
                 "CacheBehaviors": {"Quantity": len(extra or []), "Items": [{"ViewerProtocolPolicy": e} for e in (extra or [])]},
                 "Origins": {"Quantity": len(origins), "Items": origins}}
@@ -249,7 +251,7 @@ if cmd == "kms list-keys":
     out({"Keys": [{"KeyId": k, "KeyArn": arn("kms", "key/" + k)} for k in KEYS] if MAIN else []})
 if cmd == "kms list-aliases":
     out({"Aliases": [{"AliasName": "alias/signing", "TargetKeyId": "key-rsa"}, {"AliasName": "alias/aws/s3", "TargetKeyId": "key-aws"},
-                     {"AliasName": "alias/orphan"}] if MAIN else []})
+                     {"AliasName": "alias/orphan"}, {"AliasName": "alias/aws/ebs"}] if MAIN else [{"AliasName": "alias/aws/ebs"}]})
 if cmd == "kms describe-key":
     k = opt("--key-id")
     if KEYS.get(k) is None:

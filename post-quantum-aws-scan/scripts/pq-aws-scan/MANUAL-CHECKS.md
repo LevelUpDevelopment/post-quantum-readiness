@@ -1,6 +1,6 @@
 # Checks the scan cannot do
 
-The scan reads AWS configuration and tests public hostnames. Everything below sits outside that view. The numbers are the six actions in the NSA advisory. Record answers in the Findings, Products and Mitigation plan tabs of the Post-Quantum Readiness Checklist.
+The scan reads AWS configuration and tests public hostnames. Everything below sits outside that view. The numbers are the six actions in the NSA advisory. Record answers in the Findings, Products and Mitigation plan tabs of `Post-Quantum-Readiness-Checklist.xlsx`. Use the copy in the results folder, which already holds the scan's findings.
 
 ## Action 1: inventory
 

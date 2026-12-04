@@ -4,6 +4,8 @@
   xlsx_check.py blank WORKBOOK                       a blank checklist: five tabs, 55 checks, nothing on Findings
   xlsx_check.py filled WORKBOOK RESULTS [HOSTS]      Findings holds the rows of first-pass-findings.csv, in order
                                                      within each priority, plus HOSTS rows from the handshake test
+  xlsx_check.py combined WORKBOOK RESULTS RESULTS    one workbook built from two results folders holds the rows
+                                                     of both, sorted by priority, each with its own platform
   xlsx_check.py same WORKBOOK_A WORKBOOK_B           both hold the same parts (the zip bytes may differ)
   xlsx_check.py hostile MAKE_WORKBOOK WORK_FOLDER    values that look like formulas or carry control characters
                                                      stay plain text and the file stays well formed
@@ -11,6 +13,7 @@
 Prints what is wrong and exits 1, or prints nothing and exits 0.
 """
 import csv
+import json
 import os
 import re
 import subprocess
@@ -107,6 +110,47 @@ def blank(path):
     return problems
 
 
+def platform_of(results):
+    """AWS or Azure, the way make-workbook.py decides it: the scan's manifest, or failing that the folder's name."""
+    try:
+        with open(os.path.join(results, "manifest.json"), encoding="utf-8") as handle:
+            scan = str(json.load(handle).get("scan", ""))
+    except (OSError, ValueError, AttributeError):
+        scan = ""
+    said = "%s %s" % (scan, os.path.basename(os.path.abspath(results)))
+    return "AWS" if re.search(r"(?i)\baws\b", said.replace("-", " ")) else "Azure"
+
+
+def scan_rows_of(results):
+    with open(os.path.join(results, "first-pass-findings.csv"), newline="", encoding="utf-8") as handle:
+        return [row for row in csv.reader(handle)][1:]
+
+
+def combined(path, first, second):
+    tabs = load(path)
+    problems = check_shape(tabs)
+    if problems:
+        return problems
+    found = [row_values(tabs["Findings"], n, 18) for n in sorted(tabs["Findings"]["rows"]) if n > 1]
+    from_scan = [row for row in found if "tls-handshake-results.csv" not in row[17]]
+    expected = scan_rows_of(first) + scan_rows_of(second)
+    if sorted(from_scan) != sorted(expected):
+        problems.append("the scan rows are not the rows of both folders (%d against %d)" % (len(from_scan), len(expected)))
+    order = [row[0] for row in found]
+    if order != sorted(order, key=["High", "Medium", "Low"].index):
+        problems.append("the Findings tab is not sorted High, Medium, Low")
+    platforms = set(row[6] for row in found)
+    if platforms != set([platform_of(first), platform_of(second)]):
+        problems.append("the Platform column holds %s" % sorted(platforms))
+    note = row_values(tabs["Checklist"], 6, 3)[2]
+    for results in (first, second):
+        if "%s scan" % platform_of(results) not in note:
+            problems.append("the scan results note does not mention the %s scan: %s" % (platform_of(results), note))
+    if "Rows on the Findings tab: %d (" % len(found) not in note:
+        problems.append("the scan results note does not give the number of findings (%d): %s" % (len(found), note))
+    return problems
+
+
 def filled(path, results, hosts=None):
     tabs = load(path)
     problems = check_shape(tabs)
@@ -126,7 +170,8 @@ def filled(path, results, hosts=None):
     if hosts is not None and len(from_hosts) != hosts:
         problems.append("expected %d handshake rows, found %d" % (hosts, len(from_hosts)))
     for row in from_hosts:
-        if row[5] != "2 TLS 1.3" or row[6] != "Azure" or row[10] not in ("You", "Provider") or not row[3] or not row[4]:
+        if (row[5] != "2 TLS 1.3" or row[6] != platform_of(results) or row[10] not in ("You", "Provider")
+                or not row[3] or not row[4]):
             problems.append("handshake row for %s is incomplete" % row[1])
     note = row_values(tabs["Checklist"], 6, 3)[2]
     if "Rows on the Findings tab: %d (" % len(found) not in note:
@@ -187,6 +232,8 @@ def main():
         problems = blank(args[0])
     elif mode == "filled":
         problems = filled(args[0], args[1], int(args[2]) if len(args) > 2 else None)
+    elif mode == "combined":
+        problems = combined(args[0], args[1], args[2])
     elif mode == "same":
         problems = same(args[0], args[1])
     elif mode == "hostile":

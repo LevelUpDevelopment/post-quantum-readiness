@@ -2,11 +2,11 @@
 
 On December 2, 2026 the NSA advised organizations to start moving to post-quantum cryptography now. Its first action is an inventory of where cryptography is used. This package does that inventory for one AWS account. It reads the settings that show where TLS, certificates, keys and VPN tunnels are in use and how they are configured, region by region, then tests your public hostnames from the outside.
 
-It takes about ten minutes of your time. The output is one zip file to send back to the person who gave you this package.
+It takes about half an hour, most of it waiting for the scan. The output is one zip file to send back to the person who gave you this package. Inside it is `Post-Quantum-Readiness-Checklist.xlsx`, the readiness checklist with everything the scan found already on its Findings tab.
 
 ## Read this first
 
-This package was tested against a simulated AWS CLI and local test servers. The script itself has not yet run against a live account. Expect a few steps to fail on the first real run. A failed step is written to `errors.log` and the scan carries on, so please send the zip back even if errors are listed. They show what to fix.
+This package is tested against a simulated AWS CLI and local test servers. It has also run once against a live account, on December 4, 2026: 17 regions from CloudShell, all 53 checks, no errors, 18 minutes. One account uses only some services, so a check may still fail in yours the first time it meets real data. A failed step is written to `errors.log` and the scan carries on, so please send the zip back even if errors are listed. They show what to fix.
 
 ## What it does and does not do
 
@@ -33,6 +33,8 @@ It has no command that fetches a secret value, a parameter value, a private key,
 - `amplify list-apps` returns environment variables
 
 The scan pipes every reply straight into a filter that keeps named fields only. Those values are dropped in memory and are never written to disk or shown. Bucket policies are reduced to two answers (does the policy refuse requests without TLS, and what minimum TLS version does it set) and the policy text is not kept. Access key ids are not kept, only their status and age.
+
+The last step builds the checklist workbook with `lib/make-workbook.py`. That script reads only the files in the results folder and connects to nothing.
 
 It does record resource names, hostnames, the names of secrets and parameters, IAM user names and your sign-in identity. The results are a map of your environment, so share the zip the way you would share a network diagram.
 
@@ -67,14 +69,16 @@ The scan covers one account per run, across every region enabled for that accoun
    Open `endpoints.txt` first if you want to remove a host or add one the scan could not see.
 
 5. Choose **Actions**, then **Download file**, and enter the path of the zip the script printed. Send that file back.
-6. Work through `MANUAL-CHECKS.md` for the things a script cannot see.
+6. Unzip it on your computer and open `Post-Quantum-Readiness-Checklist.xlsx`. The Findings tab holds what the scan and the handshake test found.
+7. Work through `MANUAL-CHECKS.md` for the things a script cannot see, and record the answers in the same workbook.
 
-**Timing.** Regions are scanned six at a time, so most accounts finish in a few minutes. Accounts with hundreds of keys, certificates or buckets take longer, because each one is a separate read. CloudShell ends a session after about 20 minutes without keyboard or pointer activity, so on a long run press a key in the window now and then.
+**Timing.** Expect about 20 minutes in CloudShell for an account with the usual 17 regions. Regions are scanned six at a time, a group takes about seven minutes, and the scan names each group as it starts. Accounts with hundreds of keys, certificates or buckets take longer, because each one is a separate read. To shorten a run, scan only the regions you use, for example `bash scan.sh --regions "us-east-1 us-east-2"`. CloudShell ends a session after about 20 minutes without keyboard or pointer activity, so press a key in the window every few minutes while the scan runs.
 
 ## What comes back
 
 | File | What it holds |
 |---|---|
+| `Post-Quantum-Readiness-Checklist.xlsx` | The readiness checklist as an Excel workbook, with the findings filled in. See below |
 | `summary.txt` | Row counts for every check, and every AWS command that was run |
 | `errors.log` | Each step that failed, with its region and AWS's message |
 | `notes.log` | Services that are not offered or not turned on in a region. Expected, not errors |
@@ -85,7 +89,35 @@ The scan covers one account per run, across every region enabled for that accoun
 | `tls-handshake-results.csv` | What each hostname negotiated, from the handshake test |
 | `manifest.json` | When it ran, who ran it, which account and regions |
 
-`first-pass-findings.csv` has the same 18 columns as the Findings tab of the Post-Quantum Readiness Checklist, so the rows can be pasted straight in. The owner, target date and the yes or no columns are left blank for the reviewer, and Notes names the results file each row came from.
+## The checklist workbook
+
+`Post-Quantum-Readiness-Checklist.xlsx` is the Post-Quantum Readiness Checklist. A blank copy sits in this package so you can read it before you run anything. The scan writes a filled copy into the results folder, and the handshake test adds its rows to that copy. Run the handshake test before you start typing in the workbook, because the test rebuilds the copy in the results folder.
+
+It is a standard Excel file. It was checked against the Excel file format and opened in LibreOffice, but not yet in Excel itself, so please say so if Excel reports a problem when it opens.
+
+| Tab | What it holds |
+|---|---|
+| Checklist | The 55 checks, grouped by the six actions in the NSA advisory, with what to record and the target for each. The columns give the commands for AWS, for Azure and for everything else. Set Done to Yes as you close each one. Row 6 says what the scan filled in |
+| Algorithms | NSA's approved lists, and what to flag when you find it |
+| Findings | One row per finding from the scan and one per hostname from the handshake test, sorted High, Medium, Low |
+| Products | Empty. The make and model list from `MANUAL-CHECKS.md` goes here |
+| Mitigation plan | Empty. Systems that cannot be upgraded yet go here |
+
+On the Findings tab, Owner, Target date and the four yes or no columns are left blank for you. Notes names the results file each row came from. `first-pass-findings.csv` holds the same scan rows as plain text.
+
+The scan covers one AWS account. Most checks also have an Azure part and an "everything else" part, so the scan does not set any check to Done.
+
+If the scan says the workbook was not written, the machine has no `python3`. Everything else still comes back, and the workbook can be built later from the results folder:
+
+```
+python3 lib/make-workbook.py --results pq-aws-scan-results-20261203-170017
+```
+
+The same script reads results from the Azure scan too. To put an AWS run and an Azure run in one workbook, name both folders and say where to write it:
+
+```
+python3 lib/make-workbook.py --results pq-aws-scan-results-STAMP --results pq-azure-scan-results-STAMP --out Post-Quantum-Readiness-Checklist.xlsx
+```
 
 ## How to read the results
 
@@ -146,5 +178,7 @@ PARALLEL=3 bash scan.sh                        scan fewer regions at once if AWS
 | `checks/` | One file per check: a description, the AWS command, and the fields it keeps |
 | `lib/findings.jq` | The rules behind `first-pass-findings.csv` |
 | `lib/csv.jq`, `lib/pq-probe.js` | CSV conversion and the Node.js key exchange probe |
+| `lib/make-workbook.py`, `lib/checklist-template.json` | Builds the checklist workbook. The template is the text of the checklist |
+| `Post-Quantum-Readiness-Checklist.xlsx` | A blank copy of the checklist |
 | `MANUAL-CHECKS.md` | What to check by hand |
 | `post-quantum-aws-scan.skill` | Optional skill for Claude, when included |
