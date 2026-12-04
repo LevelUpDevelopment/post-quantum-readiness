@@ -91,7 +91,7 @@ It is a standard Excel file. It was checked against the Excel file format and op
 
 | Tab | What it holds |
 |---|---|
-| Checklist | The 49 checks, grouped by the six actions in the NSA advisory, with what to record and the target for each. The columns give the commands for AWS, for Azure and for everything else. Set Done to Yes as you close each one. Row 6 says what the scan filled in |
+| Checklist | The 55 checks, grouped by the six actions in the NSA advisory, with what to record and the target for each. The columns give the commands for AWS, for Azure and for everything else. Set Done to Yes as you close each one. Row 6 says what the scan filled in |
 | Algorithms | NSA's approved lists, and what to flag when you find it |
 | Findings | One row per finding from the scan and one per hostname from the handshake test, sorted High, Medium, Low |
 | Products | Empty. The make and model list from `MANUAL-CHECKS.md` goes here |

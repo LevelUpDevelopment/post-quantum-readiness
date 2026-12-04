@@ -142,7 +142,7 @@ PY
   check "the scan writes the checklist workbook and names it in the summary" \
     bash -c "test -s '$WB' && grep -q '^Checklist workbook: Post-Quantum-Readiness-Checklist.xlsx' '$R/summary.txt' && grep -q 'Checklist: .*Post-Quantum-Readiness-Checklist.xlsx' '$WORK/scan.log'"
   if python3 -I "$SKILL/tests/xlsx_check.py" filled "$WB" "$R" 0 > "$WORK/wb.txt" 2>&1
-  then ok "the workbook has the five tabs, the 49 checks, and every finding of the scan on the Findings tab"
+  then ok "the workbook has the five tabs, the 55 checks, and every finding of the scan on the Findings tab"
   else bad "checklist workbook after the scan ($(cat "$WORK/wb.txt"))"; fi
   if command -v zip >/dev/null 2>&1; then
     check "the results zip holds the workbook" \
@@ -276,7 +276,7 @@ echo "5. Checklist workbook"
 mkdir -p "$WORK/wb"
 if python3 -I "$WORK/pkg/lib/make-workbook.py" --out "$WORK/wb/blank.xlsx" > /dev/null 2> "$WORK/wb-blank.txt" \
    && python3 -I "$SKILL/tests/xlsx_check.py" blank "$WORK/wb/blank.xlsx" >> "$WORK/wb-blank.txt" 2>&1
-then ok "a blank checklist can be built: five tabs, 49 checks, dropdowns, one formula"
+then ok "a blank checklist can be built: five tabs, 55 checks, dropdowns, one formula"
 else bad "blank checklist ($(cat "$WORK/wb-blank.txt"))"; fi
 if python3 -I "$SKILL/tests/xlsx_check.py" same "$WORK/wb/blank.xlsx" "$PKG_SRC/Post-Quantum-Readiness-Checklist.xlsx" > "$WORK/wb-same.txt" 2>&1
 then ok "the blank checklist kept in the package matches the template"
