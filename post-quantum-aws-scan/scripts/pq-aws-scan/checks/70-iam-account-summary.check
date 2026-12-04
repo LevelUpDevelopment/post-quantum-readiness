@@ -1,0 +1,4 @@
+# Account-level sign-in facts: root multi-factor sign-in, root access keys, counts
+scope: global
+command: iam get-account-summary
+rows: .SummaryMap | {rootMfaEnabled: (.AccountMFAEnabled == 1), rootAccessKeysPresent: (.AccountAccessKeysPresent == 1), users: .Users, roles: .Roles, serverCertificates: .ServerCertificates, mfaDevicesInUse: .MFADevicesInUse}

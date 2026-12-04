@@ -1,0 +1,4 @@
+# ECS clusters
+scope: regional
+command: ecs list-clusters
+rows: .clusterArns[]? | {arn: .}

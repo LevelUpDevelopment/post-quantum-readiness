@@ -1,0 +1,4 @@
+# Aurora, DocumentDB and Neptune clusters: engine, encryption, parameter group
+scope: regional
+command: rds describe-db-clusters
+rows: .DBClusters[]? | {id: .DBClusterIdentifier, engine: .Engine, engineVersion: .EngineVersion, storageEncrypted: .StorageEncrypted, kmsKeyId: .KmsKeyId, parameterGroup: .DBClusterParameterGroup, endpoint: .Endpoint, port: .Port, iamAuth: .IAMDatabaseAuthenticationEnabled, members: [.DBClusterMembers[]?.DBInstanceIdentifier]}

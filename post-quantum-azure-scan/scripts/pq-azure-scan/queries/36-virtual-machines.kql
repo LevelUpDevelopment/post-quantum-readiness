@@ -1,0 +1,4 @@
+// Virtual machines: image, Secure Boot and vTPM, encryption at host, SSH settings (public keys only)
+resources
+| where type =~ 'microsoft.compute/virtualmachines'
+| project id, name, subscriptionId, resourceGroup, location, vmSize=properties.hardwareProfile.vmSize, osType=properties.storageProfile.osDisk.osType, image=properties.storageProfile.imageReference, securityType=properties.securityProfile.securityType, secureBoot=properties.securityProfile.uefiSettings.secureBootEnabled, vtpm=properties.securityProfile.uefiSettings.vTpmEnabled, encryptionAtHost=properties.securityProfile.encryptionAtHost, passwordLoginDisabled=properties.osProfile.linuxConfiguration.disablePasswordAuthentication, sshPublicKeys=properties.osProfile.linuxConfiguration.ssh.publicKeys

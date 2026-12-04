@@ -1,0 +1,4 @@
+// Azure SQL servers: minimum TLS, public access, customer-managed key
+resources
+| where type =~ 'microsoft.sql/servers'
+| project id, name, subscriptionId, resourceGroup, minimumTls=properties.minimalTlsVersion, publicNetworkAccess=properties.publicNetworkAccess, version=properties.version, customerKeyId=properties.keyId, entraOnlyAuth=properties.administrators.azureADOnlyAuthentication

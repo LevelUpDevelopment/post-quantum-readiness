@@ -1,0 +1,4 @@
+# API Gateway HTTP and WebSocket APIs
+scope: regional
+command: apigatewayv2 get-apis
+rows: .Items[]? | {id: .ApiId, name: .Name, protocol: .ProtocolType, endpoint: .ApiEndpoint, executeApiDisabled: .DisableExecuteApiEndpoint}

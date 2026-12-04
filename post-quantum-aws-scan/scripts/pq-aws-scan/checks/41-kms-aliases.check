@@ -1,0 +1,4 @@
+# KMS key aliases
+scope: regional
+command: kms list-aliases
+rows: .Aliases[]? | {alias: .AliasName, keyId: .TargetKeyId}

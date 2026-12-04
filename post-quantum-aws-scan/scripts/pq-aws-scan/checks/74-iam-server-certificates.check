@@ -1,0 +1,4 @@
+# Certificates uploaded to IAM, the older way to hold server certificates
+scope: global
+command: iam list-server-certificates
+rows: .ServerCertificateMetadataList[]? | {name: .ServerCertificateName, expires: .Expiration, uploaded: .UploadDate}

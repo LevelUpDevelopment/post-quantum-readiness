@@ -1,0 +1,5 @@
+// Application Gateway listener certificates and their Key Vault references (no certificate data is read)
+resources
+| where type =~ 'microsoft.network/applicationgateways'
+| mv-expand c=properties.sslCertificates
+| project id, gateway=name, subscriptionId, resourceGroup, certificate=tostring(c.name), keyVaultSecretId=c.properties.keyVaultSecretId

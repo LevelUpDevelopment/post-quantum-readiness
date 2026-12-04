@@ -1,0 +1,4 @@
+# Elastic Beanstalk environments and their addresses
+scope: regional
+command: elasticbeanstalk describe-environments
+rows: .Environments[]? | {name: .EnvironmentName, cname: .CNAME, endpointUrl: .EndpointURL, platform: (.SolutionStackName // .PlatformArn), status: .Status}

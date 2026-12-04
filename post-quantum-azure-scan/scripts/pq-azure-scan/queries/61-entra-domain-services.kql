@@ -1,0 +1,4 @@
+// Entra Domain Services: legacy protocol switches (NTLM v1, TLS 1, Kerberos RC4) and secure LDAP
+resources
+| where type =~ 'microsoft.aad/domainservices'
+| project id, name, subscriptionId, resourceGroup, securitySettings=properties.domainSecuritySettings, secureLdap=properties.ldapsSettings.ldaps, secureLdapExternal=properties.ldapsSettings.externalAccess, secureLdapCertificateExpiry=properties.ldapsSettings.certificateNotAfter

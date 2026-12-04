@@ -1,0 +1,4 @@
+# Transfer Family servers (details are read in a second step)
+scope: regional
+command: transfer list-servers
+rows: .Servers[]? | {id: .ServerId, endpointType: .EndpointType, state: .State, domain: .Domain}

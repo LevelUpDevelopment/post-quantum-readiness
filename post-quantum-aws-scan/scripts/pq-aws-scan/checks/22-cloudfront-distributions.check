@@ -1,0 +1,4 @@
+# CloudFront distributions: viewer TLS settings and how each origin is reached (origin headers are never kept)
+scope: global
+command: cloudfront list-distributions
+rows: .DistributionList.Items[]? | {id: .Id, domainName: .DomainName, aliases: (.Aliases.Items // []), enabled: .Enabled, status: .Status, httpVersion: .HttpVersion, minimumTls: .ViewerCertificate.MinimumProtocolVersion, certificateArn: .ViewerCertificate.ACMCertificateArn, defaultCertificate: .ViewerCertificate.CloudFrontDefaultCertificate, viewerProtocolPolicies: ([.DefaultCacheBehavior.ViewerProtocolPolicy] + [.CacheBehaviors.Items[]?.ViewerProtocolPolicy] | unique), origins: [.Origins.Items[]? | {id: .Id, domainName: .DomainName, protocolPolicy: .CustomOriginConfig.OriginProtocolPolicy, tlsVersions: (.CustomOriginConfig.OriginSslProtocols.Items // null), s3Origin: (.S3OriginConfig != null)}]}

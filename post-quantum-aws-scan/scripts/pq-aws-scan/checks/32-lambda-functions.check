@@ -1,0 +1,4 @@
+# Lambda functions and their runtime (environment variables are never kept)
+scope: regional
+command: lambda list-functions
+rows: .Functions[]? | {name: .FunctionName, runtime: .Runtime, packageType: .PackageType, architectures: .Architectures, lastModified: .LastModified}

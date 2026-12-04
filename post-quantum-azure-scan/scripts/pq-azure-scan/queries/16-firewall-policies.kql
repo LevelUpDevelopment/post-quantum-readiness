@@ -1,0 +1,4 @@
+// Azure Firewall policies and whether TLS inspection is configured
+resources
+| where type =~ 'microsoft.network/firewallpolicies'
+| project id, name, subscriptionId, resourceGroup, tier=properties.sku.tier, tlsInspectionCaName=properties.transportSecurity.certificateAuthority.name, tlsInspectionCaKeyVaultSecretId=properties.transportSecurity.certificateAuthority.keyVaultSecretId

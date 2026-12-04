@@ -1,0 +1,4 @@
+// AKS clusters: Kubernetes version, API server exposure, secrets encryption with Key Vault
+resources
+| where type =~ 'microsoft.containerservice/managedclusters'
+| project id, name, subscriptionId, resourceGroup, kubernetesVersion=properties.kubernetesVersion, privateCluster=properties.apiServerAccessProfile.enablePrivateCluster, authorizedIpRanges=properties.apiServerAccessProfile.authorizedIPRanges, keyVaultKms=properties.securityProfile.azureKeyVaultKms.enabled, oidcIssuer=properties.oidcIssuerProfile.enabled, appRouting=properties.ingressProfile.webAppRouting.enabled, upgradeChannel=properties.autoUpgradeProfile.upgradeChannel

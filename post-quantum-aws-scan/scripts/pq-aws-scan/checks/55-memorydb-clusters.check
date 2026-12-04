@@ -1,0 +1,4 @@
+# MemoryDB clusters and whether TLS is on
+scope: regional
+command: memorydb describe-clusters
+rows: .Clusters[]? | {name: .Name, engineVersion: .EngineVersion, tlsEnabled: .TLSEnabled, kmsKeyId: .KmsKeyId, status: .Status}

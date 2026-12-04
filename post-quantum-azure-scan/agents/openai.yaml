@@ -1,0 +1,8 @@
+# How this skill shows up in OpenAI Codex. Claude ignores this file.
+interface:
+  display_name: "Post-quantum Azure scan"
+  short_description: "Read-only post-quantum readiness scan of an Azure tenant, with a filled checklist workbook"
+  default_prompt: "Use $post-quantum-azure-scan to scan my Azure tenant for post-quantum readiness and give me the filled checklist workbook."
+
+policy:
+  allow_implicit_invocation: true

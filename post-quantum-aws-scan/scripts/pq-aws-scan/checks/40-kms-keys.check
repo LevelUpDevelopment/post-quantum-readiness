@@ -1,0 +1,4 @@
+# KMS keys (details are read in a second step)
+scope: regional
+command: kms list-keys
+rows: .Keys[]? | {keyId: .KeyId, arn: .KeyArn}

@@ -1,0 +1,4 @@
+// Container Apps ingress: public or internal, whether plain HTTP is allowed, custom domains
+resources
+| where type =~ 'microsoft.app/containerapps'
+| project id, name, subscriptionId, resourceGroup, external=properties.configuration.ingress.external, fqdn=properties.configuration.ingress.fqdn, allowInsecure=properties.configuration.ingress.allowInsecure, transport=properties.configuration.ingress.transport, clientCertificateMode=properties.configuration.ingress.clientCertificateMode, customDomains=properties.configuration.ingress.customDomains

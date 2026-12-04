@@ -1,0 +1,4 @@
+// Front Door origins and whether the origin certificate name is checked
+resources
+| where type =~ 'microsoft.cdn/profiles/origingroups/origins'
+| project id, name, subscriptionId, resourceGroup, hostName=properties.hostName, httpPort=properties.httpPort, httpsPort=properties.httpsPort, certificateNameCheck=properties.enforceCertificateNameCheck

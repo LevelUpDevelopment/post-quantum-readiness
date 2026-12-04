@@ -1,0 +1,4 @@
+// Disk encryption sets: the customer-managed key behind each and whether it rotates automatically
+resources
+| where type =~ 'microsoft.compute/diskencryptionsets'
+| project id, name, subscriptionId, resourceGroup, encryptionType=properties.encryptionType, keyUrl=properties.activeKey.keyUrl, autoRotation=properties.rotationToLatestKeyVersionEnabled

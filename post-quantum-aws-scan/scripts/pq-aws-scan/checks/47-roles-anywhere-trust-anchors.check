@@ -1,0 +1,4 @@
+# IAM Roles Anywhere trust anchors
+scope: regional
+command: rolesanywhere list-trust-anchors
+rows: .trustAnchors[]? | {name: .name, enabled: .enabled, sourceType: .source.sourceType}

@@ -1,0 +1,4 @@
+# EC2 instances: image, platform, key pair and public address, for the product list
+scope: regional
+command: ec2 describe-instances
+rows: .Reservations[]?.Instances[]? | {id: .InstanceId, state: .State.Name, type: .InstanceType, imageId: .ImageId, platform: .PlatformDetails, keyName: .KeyName, publicIp: .PublicIpAddress, imdsTokens: .MetadataOptions.HttpTokens, launchTime: .LaunchTime}

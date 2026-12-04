@@ -1,0 +1,4 @@
+// Resources encrypted with a customer-managed Key Vault key
+resources
+| where isnotnull(properties.encryption.keyVaultProperties) or isnotnull(properties.encryption.keyvaultproperties)
+| project id, name, type, subscriptionId, resourceGroup, keyVaultProperties=properties.encryption.keyVaultProperties, keyvaultproperties=properties.encryption.keyvaultproperties

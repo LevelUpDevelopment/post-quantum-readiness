@@ -1,0 +1,4 @@
+// Servers outside Azure that are connected through Azure Arc, with operating system and agent version
+resources
+| where type =~ 'microsoft.hybridcompute/machines'
+| project id, name, subscriptionId, resourceGroup, location, osName=properties.osName, osSku=properties.osSku, osVersion=properties.osVersion, agentVersion=properties.agentVersion, status=properties.status, manufacturer=properties.detectedProperties.manufacturer, model=properties.detectedProperties.model

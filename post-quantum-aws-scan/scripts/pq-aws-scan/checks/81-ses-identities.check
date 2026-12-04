@@ -1,0 +1,4 @@
+# SES sending identities (DKIM details are read in a second step)
+scope: regional
+command: sesv2 list-email-identities
+rows: .EmailIdentities[]? | {name: .IdentityName, type: .IdentityType, sendingEnabled: .SendingEnabled}

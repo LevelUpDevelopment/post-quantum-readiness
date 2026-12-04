@@ -1,0 +1,4 @@
+# Amplify apps (environment variables and build settings are never kept)
+scope: regional
+command: amplify list-apps
+rows: .apps[]? | {name: .name, appId: .appId, defaultDomain: .defaultDomain, platform: .platform}

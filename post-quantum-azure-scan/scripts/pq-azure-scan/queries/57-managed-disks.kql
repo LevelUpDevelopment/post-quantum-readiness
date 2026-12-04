@@ -1,0 +1,4 @@
+// Managed disks and their encryption type
+resources
+| where type =~ 'microsoft.compute/disks'
+| project id, name, subscriptionId, resourceGroup, encryptionType=properties.encryption.type, diskEncryptionSet=properties.encryption.diskEncryptionSetId, state=properties.diskState, networkAccessPolicy=properties.networkAccessPolicy

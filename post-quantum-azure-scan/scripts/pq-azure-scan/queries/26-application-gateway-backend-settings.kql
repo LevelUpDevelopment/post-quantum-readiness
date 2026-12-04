@@ -1,0 +1,5 @@
+// Application Gateway backend settings: protocol and port used toward backends
+resources
+| where type =~ 'microsoft.network/applicationgateways'
+| mv-expand b=properties.backendHttpSettingsCollection
+| project id, gateway=name, subscriptionId, resourceGroup, setting=tostring(b.name), protocol=b.properties.protocol, port=b.properties.port

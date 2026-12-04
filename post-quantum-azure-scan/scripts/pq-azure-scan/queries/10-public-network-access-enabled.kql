@@ -1,0 +1,4 @@
+// Every resource whose public network access setting is Enabled
+resources
+| where tostring(properties.publicNetworkAccess) =~ 'Enabled'
+| project id, name, type, subscriptionId, resourceGroup, location

@@ -1,0 +1,5 @@
+// Application Gateway redirect rules (shows whether HTTP listeners redirect to HTTPS)
+resources
+| where type =~ 'microsoft.network/applicationgateways'
+| mv-expand r=properties.redirectConfigurations
+| project id, gateway=name, subscriptionId, resourceGroup, redirect=tostring(r.name), redirectType=r.properties.redirectType, targetListener=r.properties.targetListener.id, targetUrl=r.properties.targetUrl

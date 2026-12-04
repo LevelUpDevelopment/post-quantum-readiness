@@ -1,0 +1,4 @@
+// Trusted Signing (code signing) accounts
+resources
+| where type =~ 'microsoft.codesigning/codesigningaccounts'
+| project id, name, subscriptionId, resourceGroup, sku=properties.sku.name

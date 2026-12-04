@@ -1,0 +1,4 @@
+# OpenID Connect identity providers trusted by this account
+scope: global
+command: iam list-open-id-connect-providers
+rows: .OpenIDConnectProviderList[]? | {arn: .Arn}

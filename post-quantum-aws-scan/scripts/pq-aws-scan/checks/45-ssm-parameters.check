@@ -1,0 +1,4 @@
+# Systems Manager parameters: names and types (values are never read)
+scope: regional
+command: ssm describe-parameters
+rows: .Parameters[]? | {name: .Name, type: .Type, keyId: .KeyId, lastModified: .LastModifiedDate, tier: .Tier}

@@ -1,0 +1,5 @@
+// Classic Front Door hostnames and their minimum TLS version
+resources
+| where type =~ 'microsoft.network/frontdoors'
+| mv-expand fe=properties.frontendEndpoints
+| project id, name, subscriptionId, resourceGroup, hostName=fe.properties.hostName, minimumTls=fe.properties.customHttpsConfiguration.minimumTlsVersion, certificateSource=fe.properties.customHttpsConfiguration.certificateSource, httpsState=fe.properties.customHttpsProvisioningState

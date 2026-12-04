@@ -1,0 +1,4 @@
+# Whether new EBS volumes are encrypted by default in this region
+scope: regional
+command: ec2 get-ebs-encryption-by-default
+rows: {ebsEncryptionByDefault: .EbsEncryptionByDefault}

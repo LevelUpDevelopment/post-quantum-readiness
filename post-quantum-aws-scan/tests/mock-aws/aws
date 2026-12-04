@@ -1,0 +1,458 @@
+#!/usr/bin/env python3
+"""Mock AWS CLI for testing scan.sh. Logs every call and returns raw, AWS-shaped JSON.
+
+It deliberately includes the sensitive fields the real API returns (VPN pre-shared keys, Lambda
+environment variables, CloudFront origin headers, Amplify environment variables, access key ids,
+bucket policy text), each carrying the marker SHOULD-NOT-APPEAR, so the tests can prove the scan
+drops them. Any command it does not know exits 99 so unexpected calls are obvious."""
+import json
+import os
+import sys
+
+argv = sys.argv[1:]
+log = os.environ.get("MOCK_LOG", "/tmp/mock-aws.log")
+
+# Local commands that never reach AWS.
+if argv[:1] == ["--version"]:
+    print("aws-cli/2.31.0 Python/3.13.4 Linux/6.1 exe/x86_64.amzn.2023")
+    sys.exit(0)
+if argv[:3] == ["configure", "get", "region"]:
+    print("us-east-2")
+    sys.exit(0)
+
+with open(log, "a") as f:
+    f.write(json.dumps(argv) + "\n")
+
+positional = [a for a in argv if not a.startswith("-")]
+service, op = (argv[0], argv[1]) if len(argv) >= 2 else ("", "")
+cmd = service + " " + op
+MARK = "SHOULD-NOT-APPEAR"
+ACCOUNT = "123456789012"
+
+
+def opt(name, default=None):
+    if name in argv:
+        i = argv.index(name)
+        if i + 1 < len(argv):
+            return argv[i + 1]
+    return default
+
+
+region = opt("--region", "us-east-2")
+MAIN = region == "us-east-2"
+
+
+def out(obj):
+    print(json.dumps(obj, indent=1))
+    sys.exit(0)
+
+
+def fail(msg, code=254):
+    sys.stderr.write("\n" + msg + "\n")
+    sys.exit(code)
+
+
+def arn(svc, rest, r=None):
+    return "arn:aws:%s:%s:%s:%s" % (svc, r if r is not None else region, ACCOUNT, rest)
+
+
+# ---- identity and scope -------------------------------------------------------------------------
+if cmd == "sts get-caller-identity":
+    out({"UserId": "AIDAEXAMPLE", "Account": ACCOUNT, "Arn": "arn:aws:iam::%s:root" % ACCOUNT})
+if cmd == "iam list-account-aliases":
+    out({"AccountAliases": ["mock-account"]})
+if cmd == "ec2 describe-regions":
+    out({"Regions": [{"RegionName": r, "OptInStatus": "opt-in-not-required"} for r in ["us-east-2", "us-east-1", "eu-west-1"]]})
+
+# ---- failures on purpose ------------------------------------------------------------------------
+if region == "eu-west-1" and cmd == "apprunner list-services":
+    fail('Could not connect to the endpoint URL: "https://apprunner.eu-west-1.amazonaws.com/"')
+if region == "eu-west-1" and cmd == "kafka list-clusters-v2":
+    fail("An error occurred (AccessDeniedException) when calling the ListClustersV2 operation: User is not authorized to perform: kafka:ListClustersV2")
+
+# ---- network ------------------------------------------------------------------------------------
+if cmd == "ec2 describe-security-groups":
+    def sg(gid, name, perms):
+        return {"GroupId": gid, "GroupName": name, "VpcId": "vpc-1", "Description": "x", "IpPermissions": perms}
+    def perm(proto, a, b, v4=None, v6=None):
+        p = {"IpProtocol": proto, "IpRanges": [{"CidrIp": c} for c in (v4 or [])], "Ipv6Ranges": [{"CidrIpv6": c} for c in (v6 or [])]}
+        if a is not None:
+            p["FromPort"] = a
+            p["ToPort"] = b
+        return p
+    out({"SecurityGroups": [] if not MAIN else [
+        sg("sg-db", "database", [perm("tcp", 5432, 5432, ["0.0.0.0/0"])]),
+        sg("sg-web", "web", [perm("tcp", 443, 443, ["0.0.0.0/0"]), perm("tcp", 80, 80, ["0.0.0.0/0"])]),
+        sg("sg-all", "everything", [perm("-1", None, None, ["0.0.0.0/0"])]),
+        sg("sg-alt", "alt-web", [perm("tcp", 8080, 8080, ["0.0.0.0/0"])]),
+        sg("sg-v6ssh", "ssh-v6", [perm("tcp", 22, 22, [], ["::/0"])]),
+        sg("sg-range", "range", [perm("tcp", 3000, 4000, ["0.0.0.0/0"])]),
+        sg("sg-private", "private", [perm("tcp", 5432, 5432, ["10.0.0.0/8"])]),
+    ]})
+if cmd == "ec2 describe-vpn-connections":
+    def tunnel(ike=None, e1=None, i1=None, d1=None, e2=None, i2=None, d2=None):
+        t = {"OutsideIpAddress": "203.0.113.5", "TunnelInsideCidr": "169.254.10.0/30", "PreSharedKey": MARK + "-psk"}
+        for key, vals in [("IkeVersions", ike), ("Phase1EncryptionAlgorithms", e1), ("Phase1IntegrityAlgorithms", i1),
+                          ("Phase1DHGroupNumbers", d1), ("Phase2EncryptionAlgorithms", e2), ("Phase2IntegrityAlgorithms", i2),
+                          ("Phase2DHGroupNumbers", d2)]:
+            if vals is not None:
+                t[key] = [{"Value": v} for v in vals]
+        return t
+    def vpn(vid, tunnels, state="available"):
+        return {"VpnConnectionId": vid, "State": state, "Type": "ipsec.1", "Category": "VPN", "CustomerGatewayId": "cgw-1",
+                "VpnGatewayId": "vgw-1", "CustomerGatewayConfiguration": "<vpn><psk>%s</psk></vpn>" % MARK,
+                "Options": {"StaticRoutesOnly": False, "TunnelOptions": tunnels}}
+    good = tunnel(["ikev2"], ["AES256-GCM-16"], ["SHA2-384"], [20], ["AES256-GCM-16"], ["SHA2-384"], [20])
+    out({"VpnConnections": [] if not MAIN else [
+        vpn("vpn-default", [tunnel(), tunnel()]),
+        vpn("vpn-weak", [tunnel(["ikev1", "ikev2"], ["AES128", "AES256"], ["SHA1", "SHA2-256"], [2, 14], ["AES128"], ["SHA1"], [2])]),
+        vpn("vpn-g24", [tunnel(["ikev2"], ["AES256"], ["SHA2-384"], [24], ["AES256"], ["SHA2-384"], [24])]),
+        vpn("vpn-g14", [tunnel(["ikev2"], ["AES256"], ["SHA2-384"], [14], ["AES256"], ["SHA2-384"], [14])]),
+        vpn("vpn-good", [good, good]),
+        vpn("vpn-gone", [tunnel()], state="deleted"),
+    ]})
+if cmd == "ec2 describe-client-vpn-endpoints":
+    out({"ClientVpnEndpoints": []})
+if cmd == "directconnect describe-connections":
+    out({"connections": [] if not MAIN else [
+        {"connectionName": "dx-plain", "connectionId": "dxcon-1", "connectionState": "available", "location": "EqDC2", "bandwidth": "1Gbps",
+         "macSecCapable": False, "encryptionMode": "no_encrypt", "portEncryptionStatus": "Encryption Down",
+         "macSecKeys": [{"ckn": MARK, "secretARN": "arn:" + MARK}]}]})
+
+# ---- TLS endpoints ------------------------------------------------------------------------------
+if cmd == "elbv2 describe-load-balancers":
+    def lb(name, typ, scheme):
+        return {"LoadBalancerArn": arn("elasticloadbalancing", "loadbalancer/%s/%s/abc" % ("app" if typ == "application" else "net", name)),
+                "LoadBalancerName": name, "Type": typ, "Scheme": scheme, "DNSName": "%s-123.%s.elb.amazonaws.com" % (name, region),
+                "State": {"Code": "active"}}
+    if MAIN:
+        out({"LoadBalancers": [lb("alb-pq", "application", "internet-facing"), lb("alb-old", "application", "internet-facing"),
+                               lb("nlb-tls", "network", "internal")]})
+    if region == "us-east-1":
+        out({"LoadBalancers": [lb("alb-east", "application", "internet-facing")]})
+    out({"LoadBalancers": []})
+if cmd == "elbv2 describe-listeners":
+    a = opt("--load-balancer-arn", "")
+    def lis(port, proto, policy=None, actions=None):
+        d = {"ListenerArn": a + "/l" + str(port), "LoadBalancerArn": a, "Port": port, "Protocol": proto,
+             "DefaultActions": actions or [{"Type": "forward", "TargetGroupArn": "tg"}]}
+        if policy:
+            d["SslPolicy"] = policy
+            d["Certificates"] = [{"CertificateArn": arn("acm", "certificate/cert-a")}]
+        return d
+    redirect = [{"Type": "redirect", "RedirectConfig": {"Protocol": "HTTPS", "Port": "443", "StatusCode": "HTTP_301"}}]
+    oidc = [{"Type": "authenticate-oidc", "AuthenticateOidcConfig": {"ClientSecret": MARK}}, {"Type": "forward"}]
+    if "alb-pq" in a:
+        out({"Listeners": [lis(443, "HTTPS", "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09", oidc), lis(80, "HTTP")]})
+    if "alb-old" in a:
+        out({"Listeners": [lis(443, "HTTPS", "ELBSecurityPolicy-2016-08"), lis(80, "HTTP", None, redirect)]})
+    if "nlb-tls" in a:
+        out({"Listeners": [lis(443, "TLS", "ELBSecurityPolicy-TLS13-1-2-2021-06"), lis(8080, "HTTP"), lis(9000, "TCP")]})
+    fail("An error occurred (AccessDenied) when calling the DescribeListeners operation: mock denial for alb-east")
+if cmd == "elb describe-load-balancers":
+    out({"LoadBalancerDescriptions": [] if not MAIN else [
+        {"LoadBalancerName": "clb-http", "DNSName": "clb-http-1.us-east-2.elb.amazonaws.com", "Scheme": "internet-facing",
+         "ListenerDescriptions": [{"Listener": {"Protocol": "HTTP", "LoadBalancerPort": 80, "InstanceProtocol": "HTTP", "InstancePort": 80}, "PolicyNames": []},
+                                  {"Listener": {"Protocol": "HTTPS", "LoadBalancerPort": 443, "InstanceProtocol": "HTTP", "InstancePort": 80},
+                                   "PolicyNames": ["ELBSecurityPolicy-2016-08"]}]}]})
+if cmd == "cloudfront list-distributions":
+    def origin(oid, domain, policy=None, tls=None, s3=False):
+        o = {"Id": oid, "DomainName": domain, "CustomHeaders": {"Quantity": 1, "Items": [{"HeaderName": "X-Origin-Verify", "HeaderValue": MARK}]}}
+        if s3:
+            o["S3OriginConfig"] = {"OriginAccessIdentity": ""}
+        else:
+            o["CustomOriginConfig"] = {"OriginProtocolPolicy": policy, "OriginSslProtocols": {"Quantity": len(tls or []), "Items": tls or []}}
+        return o
+    def dist(did, domain, aliases, mintls, vpp, origins, enabled=True, extra=None):
+        return {"Id": did, "DomainName": domain, "Aliases": {"Quantity": len(aliases), "Items": aliases}, "Enabled": enabled, "Status": "Deployed",
+                "HttpVersion": "HTTP2and3", "ViewerCertificate": {"MinimumProtocolVersion": mintls, "ACMCertificateArn": "arn:x", "SSLSupportMethod": "sni-only"},
+                "DefaultCacheBehavior": {"ViewerProtocolPolicy": vpp},
+                "CacheBehaviors": {"Quantity": len(extra or []), "Items": [{"ViewerProtocolPolicy": e} for e in (extra or [])]},
+                "Origins": {"Quantity": len(origins), "Items": origins}}
+    out({"DistributionList": {"Items": [
+        dist("E1GOOD", "d111good.cloudfront.net", ["www.example.test"], "TLSv1.2_2021", "redirect-to-https",
+             [origin("o1", "origin.example.test", "https-only", ["TLSv1.2"]), origin("o2", "bucket.s3.amazonaws.com", s3=True)]),
+        dist("E2BAD", "d222bad.cloudfront.net", [], "TLSv1", "redirect-to-https",
+             [origin("o1", "legacy.example.test", "http-only", ["TLSv1", "TLSv1.2"]), origin("o2", "match.example.test", "match-viewer", ["TLSv1.2"]),
+              origin("o3", "oldtls.example.test", "https-only", ["TLSv1", "TLSv1.1", "TLSv1.2"])], extra=["allow-all"]),
+        dist("E3OFF", "d333off.cloudfront.net", ["off.example.test"], "TLSv1", "allow-all", [origin("o1", "x.example.test", "http-only", [])], enabled=False),
+    ]}})
+if cmd == "apigateway get-rest-apis":
+    out({"items": [] if not MAIN else [
+        {"id": "apiold", "name": "orders", "endpointConfiguration": {"types": ["REGIONAL"]}, "securityPolicy": "TLS_1_0", "disableExecuteApiEndpoint": False},
+        {"id": "apipq", "name": "billing", "endpointConfiguration": {"types": ["REGIONAL"]}, "securityPolicy": "SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09",
+         "endpointAccessMode": "STRICT", "disableExecuteApiEndpoint": False},
+        {"id": "apipriv", "name": "internal", "endpointConfiguration": {"types": ["PRIVATE"]}, "disableExecuteApiEndpoint": False},
+        {"id": "apinone", "name": "legacy", "endpointConfiguration": {"types": ["EDGE"]}, "disableExecuteApiEndpoint": True}]})
+if cmd == "apigateway get-domain-names":
+    out({"items": [] if not MAIN else [
+        {"domainName": "api.example.test", "securityPolicy": "TLS_1_2", "endpointConfiguration": {"types": ["REGIONAL"]},
+         "regionalDomainName": "d-abc.execute-api.us-east-2.amazonaws.com", "regionalCertificateArn": "arn:x"}]})
+if cmd == "apigatewayv2 get-apis":
+    out({"Items": [] if not MAIN else [
+        {"ApiId": "httpa", "Name": "events", "ProtocolType": "HTTP", "ApiEndpoint": "https://httpa.execute-api.us-east-2.amazonaws.com",
+         "DisableExecuteApiEndpoint": False}]})
+if cmd == "apigatewayv2 get-domain-names":
+    out({"Items": [] if not MAIN else [
+        {"DomainName": "v2.example.test", "DomainNameConfigurations": [{"SecurityPolicy": "TLS_1_2", "EndpointType": "REGIONAL",
+                                                                         "CertificateArn": "arn:x", "ApiGatewayDomainName": "d-xyz.execute-api.us-east-2.amazonaws.com"}]}]})
+if cmd == "apprunner list-services":
+    out({"ServiceSummaryList": [] if not MAIN else [{"ServiceName": "runner", "ServiceUrl": "abc123.us-east-2.awsapprunner.com", "Status": "RUNNING"}]})
+if cmd == "elasticbeanstalk describe-environments":
+    out({"Environments": []})
+if cmd == "amplify list-apps":
+    out({"apps": [] if not MAIN else [
+        {"name": "site", "appId": "d1amplify", "defaultDomain": "d1amplify.amplifyapp.com", "platform": "WEB",
+         "environmentVariables": {"API_TOKEN": MARK}, "basicAuthCredentials": MARK, "buildSpec": MARK}]})
+
+# ---- compute ------------------------------------------------------------------------------------
+if cmd == "ec2 describe-instances":
+    out({"Reservations": [] if not MAIN else [{"Instances": [
+        {"InstanceId": "i-1", "State": {"Name": "running"}, "InstanceType": "t3.small", "ImageId": "ami-1", "PlatformDetails": "Linux/UNIX",
+         "KeyName": "kp-rsa", "PublicIpAddress": "198.51.100.7", "MetadataOptions": {"HttpTokens": "optional"}, "LaunchTime": "2025-01-01T00:00:00+00:00"}]}]})
+if cmd == "ec2 describe-key-pairs":
+    out({"KeyPairs": [] if not MAIN else [
+        {"KeyName": "kp-rsa", "KeyPairId": "key-1", "KeyType": "rsa", "KeyFingerprint": "aa:bb", "CreateTime": "2023-01-01T00:00:00+00:00"},
+        {"KeyName": "kp-ed", "KeyPairId": "key-2", "KeyType": "ed25519", "KeyFingerprint": "cc:dd", "CreateTime": "2024-01-01T00:00:00+00:00"}]})
+if cmd == "lambda list-functions":
+    def fn(name, runtime):
+        d = {"FunctionName": name, "PackageType": "Zip" if runtime else "Image", "Architectures": ["x86_64"], "LastModified": "2025-05-01T00:00:00.000+0000",
+             "Environment": {"Variables": {"DB_PASSWORD": MARK}}}
+        if runtime:
+            d["Runtime"] = runtime
+        return d
+    out({"Functions": [] if not MAIN else [fn("f-node18", "nodejs18.x"), fn("f-py39", "python3.9"), fn("f-node22", "nodejs22.x"),
+                                           fn("f-py312", "python3.12"), fn("f-image", None)]})
+if cmd == "ecs list-clusters":
+    out({"clusterArns": [arn("ecs", "cluster/main")] if MAIN else []})
+if cmd == "eks list-clusters":
+    out({"clusters": ["eks-old", "eks-new"] if MAIN else []})
+if cmd == "eks describe-cluster":
+    n = opt("--name")
+    if n == "eks-old":
+        out({"cluster": {"name": n, "version": "1.31", "platformVersion": "eks.20", "endpoint": "https://ABC.gr7.us-east-2.eks.amazonaws.com",
+                         "resourcesVpcConfig": {"endpointPublicAccess": True, "endpointPrivateAccess": False, "publicAccessCidrs": ["0.0.0.0/0"]},
+                         "certificateAuthority": {"data": "LS0t"}}})
+    out({"cluster": {"name": n, "version": "1.33", "platformVersion": "eks.5", "endpoint": "https://DEF.gr7.us-east-2.eks.amazonaws.com",
+                     "resourcesVpcConfig": {"endpointPublicAccess": False, "endpointPrivateAccess": True, "publicAccessCidrs": []},
+                     "encryptionConfig": [{"resources": ["secrets"], "provider": {"keyArn": "arn:k"}}]}})
+if cmd == "ecr describe-repositories":
+    out({"repositories": [] if not MAIN else [{"repositoryName": "app", "imageTagMutability": "MUTABLE",
+                                                "encryptionConfiguration": {"encryptionType": "AES256"}, "imageScanningConfiguration": {"scanOnPush": False}}]})
+
+# ---- keys, certificates, secrets ----------------------------------------------------------------
+KEYS = {"key-sym": ("CUSTOMER", "SYMMETRIC_DEFAULT", "ENCRYPT_DECRYPT", "Enabled"), "key-rsa": ("CUSTOMER", "RSA_2048", "SIGN_VERIFY", "Enabled"),
+        "key-p384": ("CUSTOMER", "ECC_NIST_P384", "SIGN_VERIFY", "Enabled"), "key-aws": ("AWS", "SYMMETRIC_DEFAULT", "ENCRYPT_DECRYPT", "Enabled"),
+        "key-mldsa": ("CUSTOMER", "ML_DSA_65", "SIGN_VERIFY", "Enabled"), "key-rot": ("CUSTOMER", "SYMMETRIC_DEFAULT", "ENCRYPT_DECRYPT", "Enabled"),
+        "key-off": ("CUSTOMER", "RSA_2048", "SIGN_VERIFY", "Disabled"), "key-denied": None}
+if cmd == "kms list-keys":
+    out({"Keys": [{"KeyId": k, "KeyArn": arn("kms", "key/" + k)} for k in KEYS] if MAIN else []})
+if cmd == "kms list-aliases":
+    out({"Aliases": [{"AliasName": "alias/signing", "TargetKeyId": "key-rsa"}, {"AliasName": "alias/aws/s3", "TargetKeyId": "key-aws"},
+                     {"AliasName": "alias/orphan"}] if MAIN else []})
+if cmd == "kms describe-key":
+    k = opt("--key-id")
+    if KEYS.get(k) is None:
+        fail("An error occurred (AccessDeniedException) when calling the DescribeKey operation: User is not authorized to perform: kms:DescribeKey on resource " + str(k))
+    m, spec, usage, state = KEYS[k]
+    out({"KeyMetadata": {"KeyId": k, "Arn": arn("kms", "key/" + k), "KeyManager": m, "KeyState": state, "KeySpec": spec, "KeyUsage": usage,
+                         "Origin": "AWS_KMS", "MultiRegion": False, "CreationDate": "2024-03-01T00:00:00+00:00", "Description": MARK}})
+if cmd == "kms get-key-rotation-status":
+    out({"KeyRotationEnabled": opt("--key-id") == "key-rot"})
+if cmd == "acm list-certificates":
+    assert "--includes" in argv, argv
+    if MAIN:
+        out({"CertificateSummaryList": [{"CertificateArn": arn("acm", "certificate/" + c), "DomainName": c + ".example.test"} for c in ["cert-a", "cert-b", "cert-c", "cert-d"]]})
+    if region == "us-east-1":
+        out({"CertificateSummaryList": [{"CertificateArn": arn("acm", "certificate/cert-cf"), "DomainName": "cdn.example.test"}]})
+    out({"CertificateSummaryList": []})
+if cmd == "acm describe-certificate":
+    a = opt("--certificate-arn", "")
+    c = a.rsplit("/", 1)[-1]
+    spec = {"cert-a": ("RSA-2048", "SHA256WITHRSA", "2099-01-01T00:00:00+00:00", ["arn:lb"]),
+            "cert-b": ("EC-secp384r1", "SHA384WITHECDSA", "2099-01-01T00:00:00+00:00", ["arn:lb"]),
+            "cert-c": ("RSA-2048", "SHA256WITHRSA", "2024-01-01T00:00:00+00:00", []),
+            "cert-d": ("RSA-4096", "SHA256WITHRSA", "2099-01-01T00:00:00+00:00", []),
+            "cert-cf": ("EC-prime256v1", "SHA256WITHECDSA", "2099-01-01T00:00:00+00:00", ["arn:cf"])}[c]
+    out({"Certificate": {"CertificateArn": a, "DomainName": c + ".example.test", "SubjectAlternativeNames": [c + ".example.test"], "Status": "ISSUED",
+                         "Type": "AMAZON_ISSUED", "KeyAlgorithm": spec[0], "SignatureAlgorithm": spec[1], "Issuer": "Amazon", "NotAfter": spec[2],
+                         "InUseBy": spec[3], "RenewalEligibility": "ELIGIBLE"}})
+if cmd == "acm-pca list-certificate-authorities":
+    out({"CertificateAuthorities": [] if not MAIN else [
+        {"Arn": arn("acm-pca", "certificate-authority/ca-rsa2048"), "Type": "ROOT", "Status": "ACTIVE",
+         "CertificateAuthorityConfiguration": {"KeyAlgorithm": "RSA_2048", "SigningAlgorithm": "SHA256WITHRSA"}, "NotAfter": "2035-01-01T00:00:00+00:00"},
+        {"Arn": arn("acm-pca", "certificate-authority/ca-mldsa"), "Type": "ROOT", "Status": "ACTIVE",
+         "CertificateAuthorityConfiguration": {"KeyAlgorithm": "ML_DSA_87", "SigningAlgorithm": "ML_DSA_87"}, "NotAfter": "2035-01-01T00:00:00+00:00"}]})
+if cmd == "secretsmanager list-secrets":
+    out({"SecretList": [] if not MAIN else [
+        {"Name": "prod/db", "Description": MARK, "LastChangedDate": "2023-02-01T00:00:00+00:00"},
+        {"Name": "prod/api", "RotationEnabled": True, "LastRotatedDate": "2026-11-01T00:00:00+00:00"},
+        {"Name": "prod/other", "RotationEnabled": False}]})
+if cmd == "ssm describe-parameters":
+    out({"Parameters": [] if not MAIN else [{"Name": "/app/url", "Type": "String", "Tier": "Standard"},
+                                            {"Name": "/app/secret", "Type": "SecureString", "KeyId": "alias/aws/ssm", "Tier": "Standard"}]})
+if cmd == "signer list-signing-profiles":
+    out({"profiles": []})
+if cmd == "rolesanywhere list-trust-anchors":
+    out({"trustAnchors": []})
+
+# ---- data stores --------------------------------------------------------------------------------
+if cmd == "rds describe-db-instances":
+    def db(i, engine, ver, public, enc, ca, groups, cluster=None):
+        d = {"DBInstanceIdentifier": i, "Engine": engine, "EngineVersion": ver, "DBInstanceClass": "db.t3.medium", "PubliclyAccessible": public,
+             "StorageEncrypted": enc, "CACertificateIdentifier": ca, "DBParameterGroups": [{"DBParameterGroupName": g} for g in groups],
+             "Endpoint": {"Address": i + ".abc.us-east-2.rds.amazonaws.com", "Port": 5432}, "IAMDatabaseAuthenticationEnabled": False,
+             "MasterUsername": "admin"}
+        if cluster:
+            d["DBClusterIdentifier"] = cluster
+        return d
+    out({"DBInstances": [] if not MAIN else [
+        db("pg-public", "postgres", "15.17", True, True, "rds-ca-rsa2048-g1", ["pg15-custom"]),
+        db("aur-prod-1", "aurora-postgresql", "16.4", False, True, "rds-ca-ecc384-g1", ["default.aurora-postgresql16"], cluster="aur-prod"),
+        db("pg18", "postgres", "18.1", False, True, "rds-ca-rsa4096-g1", ["pg18-custom"]),
+        db("mysql-a", "mysql", "8.0.40", False, False, "rds-ca-rsa2048-g1", ["mysql-custom"])]})
+if cmd == "rds describe-db-clusters":
+    out({"DBClusters": [] if not MAIN else [
+        {"DBClusterIdentifier": "aur-prod", "Engine": "aurora-postgresql", "EngineVersion": "16.4", "StorageEncrypted": True,
+         "DBClusterParameterGroup": "aur-cluster-pg", "Endpoint": "aur-prod.cluster-abc.us-east-2.rds.amazonaws.com", "Port": 5432,
+         "DBClusterMembers": [{"DBInstanceIdentifier": "aur-prod-1"}]}]})
+if cmd == "rds describe-db-proxies":
+    out({"DBProxies": [] if not MAIN else [{"DBProxyName": "proxy-a", "EngineFamily": "POSTGRESQL", "RequireTLS": False, "Endpoint": "proxy-a.proxy-abc.us-east-2.rds.amazonaws.com",
+                                             "Status": "available", "Auth": [{"SecretArn": "arn:" + MARK}]}]})
+if cmd == "rds describe-db-parameters":
+    g = opt("--db-parameter-group-name")
+    filler = [{"ParameterName": "max_connections", "ParameterValue": "100", "Source": "system"}]
+    data = {"pg15-custom": [{"ParameterName": "rds.force_ssl", "ParameterValue": "0", "Source": "user"},
+                            {"ParameterName": "password_encryption", "ParameterValue": "md5", "Source": "user"}],
+            "pg18-custom": [{"ParameterName": "rds.force_ssl", "ParameterValue": "1", "Source": "system"},
+                            {"ParameterName": "ssl_groups", "ParameterValue": "prime256v1:X25519", "Source": "system"}],
+            "mysql-custom": [{"ParameterName": "require_secure_transport", "ParameterValue": "OFF", "Source": "user"}],
+            "default.aurora-postgresql16": [{"ParameterName": "rds.force_ssl", "Source": "system"}]}
+    out({"Parameters": filler + data.get(g, [])})
+if cmd == "rds describe-db-cluster-parameters":
+    out({"Parameters": [{"ParameterName": "rds.force_ssl", "ParameterValue": "1", "Source": "user"}]})
+if cmd == "elasticache describe-replication-groups":
+    out({"ReplicationGroups": [] if not MAIN else [
+        {"ReplicationGroupId": "rg-plain", "Engine": "redis", "Status": "available", "TransitEncryptionEnabled": False, "AtRestEncryptionEnabled": False,
+         "AuthTokenEnabled": False, "CacheNodeType": "cache.t3.micro"},
+        {"ReplicationGroupId": "rg-pref", "Engine": "valkey", "Status": "available", "TransitEncryptionEnabled": True, "TransitEncryptionMode": "preferred",
+         "AtRestEncryptionEnabled": True},
+        {"ReplicationGroupId": "rg-ok", "Engine": "valkey", "Status": "available", "TransitEncryptionEnabled": True, "TransitEncryptionMode": "required",
+         "AtRestEncryptionEnabled": True}]})
+if cmd == "elasticache describe-cache-clusters":
+    out({"CacheClusters": [] if not MAIN else [
+        {"CacheClusterId": "rg-plain-001", "ReplicationGroupId": "rg-plain", "Engine": "redis", "TransitEncryptionEnabled": False, "AtRestEncryptionEnabled": False},
+        {"CacheClusterId": "mc-plain", "Engine": "memcached", "EngineVersion": "1.6.22", "TransitEncryptionEnabled": False, "AtRestEncryptionEnabled": False}]})
+if cmd == "memorydb describe-clusters":
+    out({"Clusters": []})
+if cmd == "opensearch list-domain-names":
+    out({"DomainNames": [{"DomainName": "os-a", "EngineType": "OpenSearch"}] if MAIN else []})
+if cmd == "opensearch describe-domain":
+    out({"DomainStatus": {"DomainName": "os-a", "EngineVersion": "OpenSearch_2.11", "Endpoint": "search-os-a-abc.us-east-2.es.amazonaws.com",
+                          "DomainEndpointOptions": {"EnforceHTTPS": False, "TLSSecurityPolicy": "Policy-Min-TLS-1-0-2019-07"},
+                          "NodeToNodeEncryptionOptions": {"Enabled": False}, "EncryptionAtRestOptions": {"Enabled": True},
+                          "AdvancedSecurityOptions": {"MasterUserOptions": MARK}}})
+if cmd == "kafka list-clusters-v2":
+    out({"ClusterInfoList": [] if not MAIN else [
+        {"ClusterName": "msk-a", "ClusterType": "PROVISIONED", "State": "ACTIVE",
+         "Provisioned": {"EncryptionInfo": {"EncryptionInTransit": {"ClientBroker": "TLS_PLAINTEXT", "InCluster": True}}}}]})
+if cmd == "redshift describe-clusters":
+    out({"Clusters": []})
+if cmd == "ec2 describe-volumes":
+    out({"Volumes": [] if not MAIN else [{"VolumeId": "vol-1", "State": "in-use", "Size": 100, "Encrypted": True, "KmsKeyId": "arn:k"},
+                                         {"VolumeId": "vol-2", "State": "in-use", "Size": 50, "Encrypted": False},
+                                         {"VolumeId": "vol-3", "State": "available", "Size": 8, "Encrypted": True}]})
+if cmd == "ec2 get-ebs-encryption-by-default":
+    out({"EbsEncryptionByDefault": region == "us-east-1"})
+if cmd == "efs describe-file-systems":
+    out({"FileSystems": []})
+if cmd == "dynamodb list-tables":
+    out({"TableNames": ["sessions"] if MAIN else []})
+
+# ---- identity, DNS, storage, audit, mail --------------------------------------------------------
+if cmd == "iam get-account-summary":
+    out({"SummaryMap": {"AccountMFAEnabled": 0, "AccountAccessKeysPresent": 1, "Users": 3, "Roles": 12, "ServerCertificates": 1, "MFADevicesInUse": 1}})
+if cmd == "iam list-users":
+    out({"Users": [{"UserName": u, "CreateDate": "2021-01-01T00:00:00+00:00"} for u in ["deploy", "alice", "nokeys"]]})
+if cmd == "iam list-access-keys":
+    u = opt("--user-name")
+    keys = {"deploy": [("Active", "2022-01-01T00:00:00+00:00"), ("Active", "2099-01-01T00:00:00+00:00")],
+            "alice": [("Active", "2099-01-01T00:00:00+00:00"), ("Inactive", "2020-01-01T00:00:00+00:00")], "nokeys": []}[u]
+    out({"AccessKeyMetadata": [{"UserName": u, "AccessKeyId": "AKIA" + MARK, "Status": s, "CreateDate": d} for s, d in keys]})
+if cmd == "iam list-saml-providers":
+    out({"SAMLProviderList": [{"Arn": "arn:aws:iam::%s:saml-provider/Corp" % ACCOUNT, "ValidUntil": "2027-06-01T00:00:00+00:00", "CreateDate": "2024-06-01T00:00:00+00:00"}]})
+if cmd == "iam list-open-id-connect-providers":
+    out({"OpenIDConnectProviderList": []})
+if cmd == "iam list-server-certificates":
+    out({"ServerCertificateMetadataList": [{"ServerCertificateName": "old-wildcard", "Expiration": "2023-05-01T00:00:00+00:00", "UploadDate": "2022-05-01T00:00:00+00:00"},
+                                           {"ServerCertificateName": "legacy-live", "Expiration": "2099-05-01T00:00:00+00:00", "UploadDate": "2025-05-01T00:00:00+00:00"}]})
+if cmd == "sso-admin list-instances":
+    out({"Instances": [{"InstanceArn": "arn:aws:sso:::instance/ssoins-1", "IdentityStoreId": "d-1", "Status": "ACTIVE"}] if MAIN else []})
+if cmd == "cognito-idp list-user-pools":
+    assert "--max-results" in argv, argv
+    out({"UserPools": [{"Id": "us-east-2_abc", "Name": "customers"}] if MAIN else []})
+if cmd == "route53 list-hosted-zones":
+    out({"HostedZones": [{"Id": "/hostedzone/ZPUBLIC", "Name": "example.test.", "Config": {"PrivateZone": False}, "ResourceRecordSetCount": 12},
+                         {"Id": "/hostedzone/ZUNSIGNED", "Name": "plain.test.", "Config": {"PrivateZone": False}, "ResourceRecordSetCount": 3},
+                         {"Id": "/hostedzone/ZPRIVATE", "Name": "internal.test.", "Config": {"PrivateZone": True}, "ResourceRecordSetCount": 4}]})
+if cmd == "route53 get-dnssec":
+    z = opt("--hosted-zone-id")
+    assert z in ("ZPUBLIC", "ZUNSIGNED"), argv
+    if z == "ZPUBLIC":
+        out({"Status": {"ServeSignature": "SIGNING"}, "KeySigningKeys": [{"Name": "ksk1", "SigningAlgorithmMnemonic": "ECDSAP256SHA256", "Status": "ACTIVE", "KmsArn": "arn:k"}]})
+    out({"Status": {"ServeSignature": "NOT_SIGNING"}, "KeySigningKeys": []})
+if cmd == "s3api list-buckets":
+    out({"Buckets": [{"Name": "b-tls", "CreationDate": "2022-01-01T00:00:00+00:00", "BucketRegion": "us-east-2"},
+                     {"Name": "b-nopolicy", "CreationDate": "2022-01-01T00:00:00+00:00", "BucketRegion": "us-east-2"},
+                     {"Name": "b-otherpolicy", "CreationDate": "2022-01-01T00:00:00+00:00"},
+                     {"Name": "b-denied", "CreationDate": "2022-01-01T00:00:00+00:00", "BucketRegion": "us-east-1"}]})
+if cmd == "s3api get-bucket-encryption":
+    b = opt("--bucket")
+    if b == "b-denied":
+        fail("An error occurred (AccessDenied) when calling the GetBucketEncryption operation: Access Denied")
+    if b == "b-otherpolicy":
+        fail("An error occurred (ServerSideEncryptionConfigurationNotFoundError) when calling the GetBucketEncryption operation: not found")
+    out({"ServerSideEncryptionConfiguration": {"Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "aws:kms" if b == "b-tls" else "AES256"}, "BucketKeyEnabled": True}]}})
+if cmd == "s3api get-bucket-policy":
+    b = opt("--bucket")
+    if b == "b-denied":
+        fail("An error occurred (AccessDenied) when calling the GetBucketPolicy operation: Access Denied")
+    if b == "b-nopolicy":
+        fail("An error occurred (NoSuchBucketPolicy) when calling the GetBucketPolicy operation: The bucket policy does not exist")
+    if b == "b-tls":
+        pol = {"Version": "2012-10-17", "Statement": [
+            {"Sid": MARK, "Effect": "Deny", "Principal": "*", "Action": "s3:*", "Resource": "*", "Condition": {"Bool": {"aws:SecureTransport": "false"}}},
+            {"Sid": "tls12", "Effect": "Deny", "Principal": "*", "Action": "s3:*", "Resource": "*", "Condition": {"NumericLessThan": {"s3:TlsVersion": "1.2"}}}]}
+    else:
+        pol = {"Version": "2012-10-17", "Statement": {"Sid": MARK, "Effect": "Allow", "Principal": {"AWS": "arn:x"}, "Action": "s3:GetObject", "Resource": "*"}}
+    out({"Policy": json.dumps(pol)})
+if cmd == "cloudtrail describe-trails":
+    assert "--no-include-shadow-trails" in argv, argv
+    out({"trailList": [] if not MAIN else [
+        {"Name": "trail-novalidation", "HomeRegion": "us-east-2", "IsMultiRegionTrail": True, "LogFileValidationEnabled": False, "S3BucketName": "logs"},
+        {"Name": "trail-ok", "HomeRegion": "us-east-2", "IsMultiRegionTrail": False, "LogFileValidationEnabled": True, "S3BucketName": "logs", "KmsKeyId": "arn:k"}]})
+if cmd == "transfer list-servers":
+    out({"Servers": [{"ServerId": "s-ftp", "EndpointType": "PUBLIC", "State": "ONLINE", "Domain": "S3"},
+                     {"ServerId": "s-new", "EndpointType": "VPC", "State": "ONLINE", "Domain": "S3"}] if MAIN else []})
+if cmd == "transfer describe-server":
+    s = opt("--server-id")
+    if s == "s-ftp":
+        out({"Server": {"ServerId": s, "Protocols": ["FTP", "SFTP"], "SecurityPolicyName": "TransferSecurityPolicy-2018-11", "EndpointType": "PUBLIC",
+                        "State": "ONLINE", "IdentityProviderType": "SERVICE_MANAGED", "HostKeyFingerprint": "SHA256:x"}})
+    out({"Server": {"ServerId": s, "Protocols": ["SFTP"], "SecurityPolicyName": "TransferSecurityPolicy-2025-03", "EndpointType": "VPC", "State": "ONLINE",
+                    "IdentityProviderType": "SERVICE_MANAGED"}})
+if cmd == "sesv2 list-email-identities":
+    out({"EmailIdentities": [{"IdentityName": "example.test", "IdentityType": "DOMAIN", "SendingEnabled": True},
+                             {"IdentityName": "strong.test", "IdentityType": "DOMAIN", "SendingEnabled": True},
+                             {"IdentityName": "someone@example.test", "IdentityType": "EMAIL_ADDRESS", "SendingEnabled": True}] if MAIN else []})
+if cmd == "sesv2 get-email-identity":
+    n = opt("--email-identity")
+    assert n in ("example.test", "strong.test"), argv
+    out({"IdentityType": "DOMAIN", "VerifiedForSendingStatus": True,
+         "DkimAttributes": {"SigningEnabled": True, "Status": "SUCCESS", "SigningAttributesOrigin": "AWS_SES",
+                            "CurrentSigningKeyLength": "RSA_1024_BIT" if n == "example.test" else "RSA_2048_BIT", "Tokens": ["a", "b", "c"]}})
+
+sys.stderr.write("MOCK: UNEXPECTED COMMAND: " + " ".join(argv) + "\n")
+with open(log, "a") as f:
+    f.write("UNEXPECTED " + json.dumps(argv) + "\n")
+sys.exit(99)

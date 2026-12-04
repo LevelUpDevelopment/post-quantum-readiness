@@ -1,0 +1,4 @@
+// Classic CDN custom domains and their HTTPS settings
+resources
+| where type =~ 'microsoft.cdn/profiles/endpoints/customdomains'
+| project id, name, subscriptionId, resourceGroup, hostName=properties.hostName, httpsSettings=properties.customHttpsParameters, httpsState=properties.customHttpsProvisioningState

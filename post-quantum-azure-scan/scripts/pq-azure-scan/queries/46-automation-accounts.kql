@@ -1,0 +1,4 @@
+// Automation accounts, which can hold stored credentials and certificates
+resources
+| where type =~ 'microsoft.automation/automationaccounts'
+| project id, name, subscriptionId, resourceGroup, publicNetworkAccess=properties.publicNetworkAccess, localAuthDisabled=properties.disableLocalAuth, encryptionKeySource=properties.encryption.keySource

@@ -1,0 +1,4 @@
+// Data Factory, Synapse, Databricks, AI Search, Azure AI and Machine Learning: public access, key sign-in, encryption
+resources
+| where type in~ ('microsoft.datafactory/factories','microsoft.synapse/workspaces','microsoft.databricks/workspaces','microsoft.search/searchservices','microsoft.cognitiveservices/accounts','microsoft.machinelearningservices/workspaces')
+| project id, name, type, kind, subscriptionId, resourceGroup, publicNetworkAccess=properties.publicNetworkAccess, localAuthDisabled=properties.disableLocalAuth, encryption=properties.encryption

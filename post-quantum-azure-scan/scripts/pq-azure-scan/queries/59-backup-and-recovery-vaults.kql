@@ -1,0 +1,4 @@
+// Recovery Services and Backup vaults: soft delete, immutability, encryption, public access
+resources
+| where type in~ ('microsoft.recoveryservices/vaults','microsoft.dataprotection/backupvaults')
+| project id, name, type, subscriptionId, resourceGroup, securitySettings=properties.securitySettings, encryption=properties.encryption, publicNetworkAccess=properties.publicNetworkAccess

@@ -1,0 +1,4 @@
+# RDS Proxies and whether they require TLS
+scope: regional
+command: rds describe-db-proxies
+rows: .DBProxies[]? | {name: .DBProxyName, engineFamily: .EngineFamily, requireTls: .RequireTLS, endpoint: .Endpoint, status: .Status}

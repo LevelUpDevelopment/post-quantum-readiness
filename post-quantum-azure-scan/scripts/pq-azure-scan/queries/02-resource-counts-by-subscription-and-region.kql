@@ -1,0 +1,4 @@
+// Where resources live, by subscription and region
+resources
+| summarize resources=count() by subscriptionId, location
+| order by resources desc

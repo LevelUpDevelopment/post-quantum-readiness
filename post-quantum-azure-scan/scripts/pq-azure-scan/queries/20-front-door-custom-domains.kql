@@ -1,0 +1,4 @@
+// Front Door custom domains with their TLS settings
+resources
+| where type =~ 'microsoft.cdn/profiles/customdomains'
+| project id, name, subscriptionId, resourceGroup, hostName=properties.hostName, tlsSettings=properties.tlsSettings, validationState=properties.domainValidationState

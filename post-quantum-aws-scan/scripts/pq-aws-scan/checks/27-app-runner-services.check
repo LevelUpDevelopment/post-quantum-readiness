@@ -1,0 +1,4 @@
+# App Runner services and their public addresses
+scope: regional
+command: apprunner list-services
+rows: .ServiceSummaryList[]? | {name: .ServiceName, url: .ServiceUrl, status: .Status}

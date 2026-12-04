@@ -1,0 +1,4 @@
+// IoT hubs: minimum TLS, public access, key-based sign-in
+resources
+| where type =~ 'microsoft.devices/iothubs'
+| project id, name, subscriptionId, resourceGroup, minimumTls=properties.minTlsVersion, publicNetworkAccess=properties.publicNetworkAccess, localAuthDisabled=properties.disableLocalAuth, deviceSasDisabled=properties.disableDeviceSAS

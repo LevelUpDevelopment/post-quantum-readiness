@@ -1,0 +1,4 @@
+// Container registries: admin user, public access, content trust
+resources
+| where type =~ 'microsoft.containerregistry/registries'
+| project id, name, subscriptionId, resourceGroup, sku=sku.name, adminUserEnabled=properties.adminUserEnabled, publicNetworkAccess=properties.publicNetworkAccess, anonymousPull=properties.anonymousPullEnabled, contentTrust=properties.policies.trustPolicy.status, customerKey=properties.encryption.status

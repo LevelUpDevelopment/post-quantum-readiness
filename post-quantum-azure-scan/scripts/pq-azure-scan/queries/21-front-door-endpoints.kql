@@ -1,0 +1,4 @@
+// Front Door endpoints and their default hostnames
+resources
+| where type =~ 'microsoft.cdn/profiles/afdendpoints'
+| project id, name, subscriptionId, resourceGroup, hostName=properties.hostName, enabledState=properties.enabledState

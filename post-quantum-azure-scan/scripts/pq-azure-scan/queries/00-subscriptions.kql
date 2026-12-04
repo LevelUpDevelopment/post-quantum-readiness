@@ -1,0 +1,4 @@
+// Subscriptions visible to the account running the scan
+resourcecontainers
+| where type =~ 'microsoft.resources/subscriptions'
+| project id, name, subscriptionId, state=properties.state

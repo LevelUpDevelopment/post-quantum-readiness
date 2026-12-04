@@ -1,0 +1,4 @@
+# IAM Identity Center instances
+scope: regional
+command: sso-admin list-instances
+rows: .Instances[]? | {instanceArn: .InstanceArn, identityStoreId: .IdentityStoreId, status: .Status}

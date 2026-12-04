@@ -1,0 +1,876 @@
+{
+ "name": "Post-Quantum Readiness Checklist",
+ "snapshot": "2026-12-03",
+ "note": "A copy of the master checklist sheet as it stood on the snapshot date. The Done tick boxes of the sheet become a Yes dropdown here, and row 6 of the Checklist tab is added for the scan's results.",
+ "sheets": [
+  {
+   "name": "Checklist",
+   "top": [
+    [
+     "Source",
+     "NSA Cybersecurity Advisory PP-26-4956, Immediate Actions to Push Toward Post-Quantum, version 1.0, December 2026. Rows are grouped by its six actions, in its order."
+    ],
+    [
+     "How to use",
+     "Work down the list for each platform, set Done to Yes once AWS, Azure and everything else are covered, and record results on the Findings, Products and Mitigation plan tabs."
+    ],
+    [
+     "Progress",
+     null
+    ],
+    [
+     "Targets",
+     "The Target state column uses the advisory's approved lists (Algorithms tab). They are written for National Security Systems, so treat them as the bar to aim for and record where a platform cannot reach it."
+    ],
+    [
+     "Commands",
+     "All commands are read-only. AWS: run in CloudShell, once per region in use. Azure: Resource Graph Explorer, or az graph query -q \"QUERY\" --first 1000."
+    ]
+   ],
+   "header": [
+    "Done",
+    "NSA action",
+    "What to track",
+    "What to record",
+    "Target state",
+    "AWS",
+    "Azure",
+    "Everything else (on-premises, SaaS, endpoints, other clouds)",
+    "Priority if it fails"
+   ],
+   "rows": [
+    [
+     "1 Inventory",
+     "Accounts, subscriptions, sites and SaaS in scope",
+     "Every AWS account and region, Azure tenant and subscription, office and data centre, other cloud and SaaS product, plus who ran the scan and with what read-only role",
+     "Nothing that uses cryptography left out, internal systems as well as internet-facing ones",
+     "aws organizations list-accounts; aws ec2 describe-regions --query 'Regions[].RegionName'; aws configservice get-discovered-resource-counts (per region, needs AWS Config)",
+     "az account list -o table. Resource Graph: resources | summarize count() by subscriptionId, location",
+     "Asset register, the app list in your single sign-on portal, finance records of SaaS subscriptions, a network discovery scan of each site",
+     "Not applicable"
+    ],
+    [
+     "1 Inventory",
+     "Every resource and product type accounted for",
+     "A count by type, each mapped to a row here or marked as holding no cryptography",
+     "No type left unreviewed",
+     "aws configservice get-discovered-resource-counts per region; without AWS Config, the Tag Editor in the console set to all resource types",
+     "Resource Graph: resources | summarize count() by type | order by count_ desc",
+     "Device management inventory (Intune, Jamf), a network scan of each subnet (nmap -sV), the vendor list from purchasing",
+     "Not applicable"
+    ],
+    [
+     "1 Inventory",
+     "Product list: make, model, patch level, owner",
+     "For each product: make, model or service, version or patch level, owner, and where its algorithms are used. Goes on the Products tab.",
+     "One list covering managed services, servers, appliances and software, kept current",
+     "aws rds describe-db-instances --query 'DBInstances[].[DBInstanceIdentifier,Engine,EngineVersion]'; aws lambda list-functions --query 'Functions[].[FunctionName,Runtime]'; aws eks list-clusters; servers: aws ssm describe-instance-information --query 'InstanceInformationList[].[InstanceId,PlatformName,PlatformVersion]'",
+     "Resource Graph: resources | where type =~ 'microsoft.compute/virtualmachines' | project name, image=properties.storageProfile.imageReference. Other services: resources | project name, type, sku, kind",
+     "Firewalls, switches, VPN and Wi-Fi gear, servers, hypervisors, storage and printers: model and firmware from each vendor console",
+     "Not applicable"
+    ],
+    [
+     "1 Inventory",
+     "Data needing long-term protection, and how critical each system is",
+     "For each system: the data it holds, how many years that must stay secret, and whether the system is mission critical, internet-facing or widely depended on",
+     "Every system tagged; the flagged systems are remediated first",
+     "Tag resources (for example secrecy-years and criticality), then: aws resourcegroupstaggingapi get-resources --tag-filters Key=secrecy-years --query 'ResourceTagMappingList[].ResourceARN'. Macie can find sensitive data in S3.",
+     "Tag resources, then: resources | where isnotempty(tags['secrecy-years']) | project name, type, tags. Purview can classify data.",
+     "Decided with each data owner and recorded in the data classification register",
+     "Not applicable"
+    ],
+    [
+     "1 Inventory",
+     "Reporting and contract obligations",
+     "Which rules apply (Executive Order 14412 for federal contractors, customer contracts, regulators), what must be reported and when, and the cryptographic bill of materials format once CISA and NIST publish it",
+     "Each obligation has an owner and a date; new purchases and contracts ask for post-quantum support",
+     "Not applicable",
+     "Not applicable",
+     "Contracts register, customer security questionnaires, purchasing templates",
+     "Not applicable"
+    ],
+    [
+     "1 Inventory",
+     "Internet-facing systems and open inbound rules",
+     "Every public IP, public hostname and inbound rule open to the internet, with the ports it opens",
+     "Only 443 (and 80 to redirect) on front ends; no database, cache, SSH or RDP port open to the internet",
+     "aws ec2 describe-security-groups --filters Name=ip-permission.cidr,Values=0.0.0.0/0 --query 'SecurityGroups[].[GroupId,GroupName]'; aws rds describe-db-instances --query 'DBInstances[?PubliclyAccessible].DBInstanceIdentifier'; aws ec2 describe-addresses; aws s3control get-public-access-block --account-id ACCOUNT",
+     "Resource Graph: resources | where tostring(properties.publicNetworkAccess) =~ 'Enabled' | project name, type. Public IPs: resources | where type =~ 'microsoft.network/publicipaddresses' | project name, properties.ipAddress. Inbound rules: resources | where type =~ 'microsoft.network/networksecuritygroups' | mv-expand r=properties.securityRules | where tostring(r.properties.direction) =~ 'Inbound' and tostring(r.properties.access) =~ 'Allow' and tostring(r.properties.sourceAddressPrefix) in~ ('*','Internet','0.0.0.0/0') | project name, rule=tostring(r.name), ports=tostring(r.properties.destinationPortRange)",
+     "Perimeter firewall rules and port forwards, plus an outside scan of your public address ranges (nmap)",
+     "High"
+    ],
+    [
+     "1 Inventory",
+     "IPsec and VPN tunnels",
+     "IKE version, encryption, integrity, DH or elliptic curve group for both phases, authentication method, and any post-quantum key exchange setting",
+     "IKEv2, AES-256-GCM, SHA-384, group 20 (P-384) or a DH group of 3072 bits or more, post-quantum key exchange where offered. Groups 22 to 24 and anything below 3072 bits removed.",
+     "aws ec2 describe-vpn-connections --query 'VpnConnections[].Options.TunnelOptions[].{ike:IkeVersions, dh1:Phase1DHGroupNumbers, dh2:Phase2DHGroupNumbers, enc1:Phase1EncryptionAlgorithms, int1:Phase1IntegrityAlgorithms}'. Site-to-Site VPN has offered an ML-KEM additional key exchange in the tunnel options since November 2026. Also: aws ec2 describe-client-vpn-endpoints; aws directconnect describe-connections --query 'connections[].[connectionId,macSecCapable,encryptionMode]'",
+     "Resource Graph: resources | where type =~ 'microsoft.network/connections' | project name, proto=properties.connectionProtocol, policies=properties.ipsecPolicies. An empty policy means Azure's defaults; set a custom one with GCMAES256, SHA384 and ECP384. DHGroup24 is IKE group 24, which the advisory names. No post-quantum option found.",
+     "IKE proposals on firewalls and VPN concentrators, remote access VPN clients, SD-WAN. WireGuard-based VPNs use Curve25519, which is on the flag list.",
+     "Medium"
+    ],
+    [
+     "1 Inventory",
+     "SSH servers, keys and key exchange",
+     "Host key types, user key types, key exchange algorithms offered, OpenSSH version, where keys are stored",
+     "RSA keys of 3072 bits or more, or ECDSA P-384; key exchange on P-384 or a post-quantum hybrid. Ed25519 keys and plain curve25519 key exchange recorded as flagged.",
+     "aws ec2 describe-key-pairs --query 'KeyPairs[].[KeyName,KeyType]'; aws transfer list-servers, then aws transfer describe-server --server-id ID --query Server.SecurityPolicyName (Transfer Family policies offer ML-KEM hybrid key exchange). On each server: ssh -V; sudo sshd -T | grep -Ei 'kexalgorithms|hostkey'",
+     "Resource Graph: resources | where type =~ 'microsoft.compute/virtualmachines' | project name, keys=properties.osProfile.linuxConfiguration.ssh.publicKeys. Storage SFTP: resources | where type =~ 'microsoft.storage/storageaccounts' | project name, properties.isSftpEnabled. Same commands on each server.",
+     "Management SSH on network gear and appliances, on-premises servers, SSH keys registered in Bitbucket or GitHub, keys on developer laptops (ssh-keygen -lf KEYFILE)",
+     "Medium; High if SSH is open to the internet"
+    ],
+    [
+     "1 Inventory",
+     "Wi-Fi",
+     "Security mode of each network (WPA2 or WPA3, Personal or Enterprise), EAP method, RADIUS server certificate, controller and access point firmware",
+     "WPA3-Enterprise in 192-bit mode, which uses P-384, AES-256 and SHA-384; shared-password networks kept away from anything sensitive",
+     "Not applicable",
+     "Not applicable",
+     "Wireless controller or cloud dashboard (Meraki, UniFi, Aruba): security settings per network; RADIUS or network policy server configuration",
+     "Medium"
+    ],
+    [
+     "1 Inventory",
+     "Workforce sign-in and identity credentials",
+     "Sign-in methods in use (passwords, authenticator apps, passkeys, smart cards, certificates), identity providers and federation, legacy protocols still allowed",
+     "Phishing-resistant sign-in for admins, legacy protocols off. Passkeys and FIDO2 keys normally use ECDSA P-256, so record them as flagged with no fix available yet.",
+     "aws iam generate-credential-report, then aws iam get-credential-report --query Content --output text | base64 -d; aws iam list-saml-providers; aws sso-admin list-instances; aws iam list-virtual-mfa-devices",
+     "Entra admin center: Authentication methods and Conditional Access. az ad sp list --all --query \"[?preferredSingleSignOnMode=='saml'].displayName\"",
+     "On-premises Active Directory (Kerberos encryption types, NTLM, LDAPS certificates), smart cards, RADIUS, each SaaS product's own sign-in settings",
+     "Medium"
+    ],
+    [
+     "1 Inventory",
+     "Machine and service credentials",
+     "Access keys, client secrets, API tokens, service accounts and pipeline credentials: age, expiry, where stored, whether a short-lived federated option exists",
+     "Short-lived federated credentials in place of long-lived keys; nothing older than 90 days. These are symmetric, so not on the flag list, but long-lived.",
+     "for u in $(aws iam list-users --query 'Users[].UserName' --output text); do aws iam list-access-keys --user-name $u --query 'AccessKeyMetadata[].[UserName,Status,CreateDate]' --output text; done; aws iam list-open-id-connect-providers",
+     "az ad app list --all --query '[].{app:displayName, secrets:length(passwordCredentials), certs:length(keyCredentials)}' -o table. Local keys: resources | where isnotnull(properties.disableLocalAuth) | project name, type, properties.disableLocalAuth. Storage accounts: properties.allowSharedKeyAccess",
+     "Bitbucket, GitHub and CI/CD variables and deploy keys, API tokens issued by SaaS products, service accounts on servers",
+     "Medium"
+    ],
+    [
+     "1 Inventory",
+     "Key management services and HSMs",
+     "Every key: type, size or curve, use (encrypt, sign, wrap), rotation, what depends on it",
+     "AES-256 for symmetric keys. Asymmetric keys on RSA 3072 bits or more or P-384 now, ML-DSA-87 and ML-KEM-1024 as they become available. RSA 2048, P-256 and secp256k1 keys recorded as flagged.",
+     "for k in $(aws kms list-keys --query 'Keys[].KeyId' --output text); do aws kms describe-key --key-id $k --query 'KeyMetadata.[KeyId,KeyManager,KeySpec,KeyUsage]' --output text; done. KMS offers ML-DSA and ML-KEM key types. Also: aws cloudhsmv2 describe-clusters",
+     "az keyvault key list --vault-name VAULT -o table; az keyvault key show --vault-name VAULT -n KEY --query '{kty:key.kty, curve:key.crv}'. Key Vault has no post-quantum key type generally available; ML-DSA is in preview.",
+     "On-premises HSMs, TPMs and smart cards (firmware and vendor roadmap), key services in other clouds, keys held in password managers",
+     "Medium"
+    ],
+    [
+     "1 Inventory",
+     "Secrets stores, and secrets kept outside them",
+     "Secret names and what each one is (password, API key, signing secret, encryption key), rotation, and secrets sitting in settings, environment variables, files or code",
+     "Everything in a secrets store with rotation; encryption keys are AES-256; no secrets in plain settings or repositories",
+     "aws secretsmanager list-secrets --query 'SecretList[].[Name,RotationEnabled,KmsKeyId]'; aws ssm describe-parameters --query 'Parameters[?Type==`SecureString`].Name'. Variable names only: aws lambda list-functions --query 'Functions[].{f:FunctionName, vars:Environment.Variables && keys(Environment.Variables)}'",
+     "az keyvault secret list --vault-name VAULT --query '[].{name:name, expires:attributes.expires}' -o table; az webapp config appsettings list -g RG -n NAME --query '[].name' -o tsv",
+     "CI/CD variables, .env files, configuration management, shared password vaults; a secret scanner such as gitleaks over every repository",
+     "Medium"
+    ],
+    [
+     "1 Inventory",
+     "Encryption at rest",
+     "Algorithm and key size for each data store, disk, file share and backup, and who holds the key",
+     "AES-256 everywhere, with encryption by default turned on",
+     "aws ec2 get-ebs-encryption-by-default; aws rds describe-db-instances --query 'DBInstances[].[DBInstanceIdentifier,StorageEncrypted]'; per bucket: aws s3api get-bucket-encryption --bucket NAME; aws efs describe-file-systems --query 'FileSystems[].[Name,Encrypted]'; aws elasticache describe-replication-groups --query 'ReplicationGroups[].[ReplicationGroupId,AtRestEncryptionEnabled]'",
+     "Resource Graph: resources | where type =~ 'microsoft.storage/storageaccounts' | project name, properties.encryption.keySource; resources | where type =~ 'microsoft.compute/virtualmachines' | project name, properties.securityProfile.encryptionAtHost. CLI: az sql db tde show -g RG -s SERVER -d DB",
+     "Laptop disk encryption (BitLocker defaults to 128-bit), on-premises databases, file servers and NAS, backup media and offsite copies",
+     "Medium"
+    ],
+    [
+     "1 Inventory",
+     "AI data: prompts, transcripts and embeddings",
+     "Where prompts, transcripts, recordings and embeddings are stored and sent, how long they are kept, and each model provider's retention setting",
+     "Kept only as long as needed, encrypted with AES-256, sent only over connections that meet the TLS target",
+     "The buckets, tables and vector stores that hold them (from the rows above); aws bedrock get-model-invocation-logging-configuration",
+     "Resource Graph: resources | where type in~ ('microsoft.cognitiveservices/accounts','microsoft.search/searchservices') | project name, properties.publicNetworkAccess, properties.encryption",
+     "Model and transcription providers (retention and zero-retention settings), vector databases, meeting recorders",
+     "Medium"
+    ],
+    [
+     "1 Inventory",
+     "Cryptography inside your own code",
+     "Algorithms hard-coded or configured in applications: token signing, encryption libraries and key sizes, hashing, random number sources",
+     "AES-256 and SHA-384 or better; algorithms chosen in configuration so they can be swapped; a cryptographic bill of materials for each application",
+     "See Everything else",
+     "See Everything else",
+     "Search each repository for jwt, jose, openssl, RSA, ECDSA, Ed25519, HS256, RS256, ES256, SHA1 and MD5, then record what each use protects",
+     "Medium"
+    ],
+    [
+     "2 TLS 1.3",
+     "Edge and CDN endpoints",
+     "Minimum TLS version, whether TLS 1.3 and a hybrid group are offered to visitors, certificate, and the protocol and TLS version used to reach origins",
+     "TLS 1.3 offered with a post-quantum hybrid group; TLS 1.2 only while clients need it; HTTPS only to origins. The full TLS target is on the Algorithms tab.",
+     "aws cloudfront list-distributions --query 'DistributionList.Items[].[Id,Aliases.Items[0],ViewerCertificate.MinimumProtocolVersion,Origins.Items[0].CustomOriginConfig.OriginProtocolPolicy]'. CloudFront offers hybrid key exchange to visitors by default; the leg to the origin is classical.",
+     "Front Door: resources | where type =~ 'microsoft.cdn/profiles/customdomains' | project name, properties.hostName, properties.tlsSettings. Hybrid is on by default (Standard policy); a Custom policy can select SecP384r1MLKEM1024. Classic Front Door retires March 31, 2027.",
+     "Cloudflare, Akamai, Fastly or other CDN dashboards: minimum TLS version and post-quantum setting",
+     "Medium"
+    ],
+    [
+     "2 TLS 1.3",
+     "Load balancers and application gateways",
+     "Listener protocol and port, TLS security policy name, whether port 80 only redirects, certificate, protocol to targets",
+     "A policy with TLS 1.3 and post-quantum key exchange; no plain HTTP listener that serves content; the TLS target otherwise",
+     "aws elbv2 describe-load-balancers --query 'LoadBalancers[].[LoadBalancerName,LoadBalancerArn]', then aws elbv2 describe-listeners --load-balancer-arn ARN --query 'Listeners[].[Port,Protocol,SslPolicy,DefaultActions[0].Type]'. Policies with PQ in the name support SecP384r1MLKEM1024; policies with RFC9151 in the name are the CNSA 1.0 set. The CLI default is still ELBSecurityPolicy-2016-08.",
+     "Application Gateway: resources | where type =~ 'microsoft.network/applicationgateways' | project name, properties.sslPolicy, properties.httpListeners. No post-quantum policy as of December 2026, so record it as a gap.",
+     "F5, NetScaler, HAProxy, nginx or other on-premises load balancers: protocol, cipher and group lists",
+     "Medium; High if plain HTTP serves an app"
+    ],
+    [
+     "2 TLS 1.3",
+     "API gateways",
+     "Security policy on each API and custom domain, endpoint type, backend URL scheme",
+     "TLS 1.3 with a post-quantum policy; nothing left on a TLS 1.0 default",
+     "aws apigateway get-rest-apis --query 'items[].[name,endpointConfiguration.types[0],securityPolicy]'; aws apigateway get-domain-names --query 'items[].[domainName,securityPolicy]'; aws apigatewayv2 get-apis. REST APIs default to TLS_1_0; enhanced policies such as SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09 add post-quantum key exchange.",
+     "API Management: resources | where type =~ 'microsoft.apimanagement/service' | project name, properties.customProperties, properties.hostnameConfigurations. No post-quantum statement found.",
+     "Kong, Apigee or other gateways; APIs you expose from SaaS platforms",
+     "Medium"
+    ],
+    [
+     "2 TLS 1.3",
+     "App platforms and serverless endpoints",
+     "HTTPS only, minimum TLS version, custom domains and certificates, whether the platform lets you set a TLS policy",
+     "HTTPS only, TLS 1.3 available, a post-quantum hybrid negotiated where the platform offers one",
+     "aws apprunner list-services; aws lambda list-function-url-configs --function-name NAME; aws amplify list-apps; aws elasticbeanstalk describe-environments. App Runner, Lambda function URLs and Amplify expose no TLS policy setting, so confirm with the handshake test.",
+     "az webapp list --query '[].{name:name, httpsOnly:httpsOnly}' -o table; az webapp config show -g RG -n NAME --query minTlsVersion. App Service is rolling out X25519MLKEM768 automatically; Container Apps has no statement.",
+     "Vercel, Netlify, Heroku and similar hosts: TLS settings and the handshake test",
+     "Medium"
+    ],
+    [
+     "2 TLS 1.3",
+     "Kubernetes API servers and ingress",
+     "Kubernetes version, whether the API server is public, ingress controller and its TLS settings, service mesh mTLS",
+     "Kubernetes 1.33 or later (its API server accepts X25519MLKEM768 by default), a private API server, ingress on the TLS target",
+     "aws eks list-clusters; aws eks describe-cluster --name NAME --query 'cluster.[version,resourcesVpcConfig.endpointPublicAccess]'; kubectl get ingress -A",
+     "Resource Graph: resources | where type =~ 'microsoft.containerservice/managedclusters' | project name, properties.kubernetesVersion, properties.apiServerAccessProfile; kubectl get ingress -A",
+     "On-premises or other-cloud clusters: kubectl version; the ingress controller's protocol and group settings",
+     "Medium"
+    ],
+    [
+     "2 TLS 1.3",
+     "TLS on your own servers, containers and appliances",
+     "Server software and version, TLS versions, cipher suites and key exchange groups enabled, TLS library version",
+     "The TLS target, set explicitly: TLS 1.3 picks key exchange groups separately from cipher suites, so both lists need configuring",
+     "Instances and containers that terminate TLS themselves: openssl version; sudo nginx -T | grep -E 'ssl_protocols|ssl_ecdh_curve|ssl_ciphers'",
+     "Same commands on VMs. Windows: Get-TlsCipherSuite; Get-TlsEccCurve. Windows Server 2025 supports hybrid groups but leaves them off by default.",
+     "On-premises web, mail, LDAP, RDP and database servers, and the admin pages of appliances, which often run old TLS with self-signed certificates",
+     "Medium"
+    ],
+    [
+     "2 TLS 1.3",
+     "Databases, caches, storage and file shares in transit",
+     "Whether TLS is required or optional, minimum TLS version, server certificate authority, key exchange groups where configurable",
+     "TLS required on every connection; post-quantum groups enabled where the engine supports them; server certificates from a P-384 or RSA 3072-bit or larger authority",
+     "aws rds describe-db-instances --query 'DBInstances[].[DBInstanceIdentifier,Engine,EngineVersion,CACertificateIdentifier]', and rds.force_ssl in each parameter group. RDS and Aurora PostgreSQL 18 or later can add hybrid groups through ssl_groups; rds-ca-ecc384-g1 and rds-ca-rsa4096-g1 replace the RSA 2048 default. aws elasticache describe-replication-groups --query 'ReplicationGroups[].[ReplicationGroupId,TransitEncryptionEnabled]'. S3: a bucket policy that denies requests where aws:SecureTransport is false.",
+     "Resource Graph: resources | extend tls=coalesce(tostring(properties.minimumTlsVersion), tostring(properties.minimalTlsVersion)) | where isnotempty(tls) | project name, type, tls. PostgreSQL and MySQL: require_secure_transport. Redis: properties.enableNonSslPort. No post-quantum statement found for these services.",
+     "On-premises databases (ssl settings and server certificates), SMB and NFS file shares, replication and backup links between sites",
+     "High if TLS is optional or off"
+    ],
+    [
+     "2 TLS 1.3",
+     "Other managed service endpoints with a TLS setting",
+     "Any other service that exposes a TLS policy: search, messaging, streaming, IoT, file transfer",
+     "The newest policy each service offers, post-quantum where there is one",
+     "aws opensearch list-domain-names, then aws opensearch describe-domain --domain-name NAME --query 'DomainStatus.DomainEndpointOptions.TLSSecurityPolicy'; aws iot list-domain-configurations; aws transfer describe-server --server-id ID --query Server.SecurityPolicyName; aws kafka list-clusters-v2",
+     "The coalesce query in the row above lists every Azure resource with a minimum TLS setting, including Service Bus, Event Hubs and Event Grid",
+     "SaaS products with a configurable TLS floor or a custom domain",
+     "Medium"
+    ],
+    [
+     "2 TLS 1.3",
+     "Backend hops behind the edge",
+     "Protocol and TLS version from CDN to origin, load balancer to target, gateway to backend, and between services",
+     "HTTPS on every hop that crosses a network you do not fully control; plain HTTP only inside an isolated private network, and recorded",
+     "aws elbv2 describe-target-groups --query 'TargetGroups[].[TargetGroupName,Protocol,Port]'; the CloudFront OriginProtocolPolicy from the edge row",
+     "Front Door routes: properties.forwardingProtocol. Application Gateway: properties.backendHttpSettingsCollection. App Service: the end-to-end TLS setting.",
+     "Reverse proxy to application, application to database, and links between sites",
+     "Low inside a private network; Medium otherwise"
+    ],
+    [
+     "2 TLS 1.3",
+     "Outbound connections your code and devices make",
+     "TLS library and version in each runtime, SDK versions, which outbound destinations carry sensitive data",
+     "Clients offer a post-quantum hybrid group (OpenSSL 3.5 or later, Go 1.24 or later, current cloud SDKs), so endpoints that support it use it",
+     "AWS service endpoints use hybrid key exchange when the client offers it. See what your clients negotiate in CloudTrail: tlsDetails.keyExchange on KMS, Secrets Manager and S3 events.",
+     "Depends on the runtime's TLS library. Microsoft has made no statement about its own management and storage endpoints.",
+     "Calls to model providers, payment, email and other vendor APIs; browsers on laptops and phones (current Chrome, Edge and Firefox offer X25519MLKEM768)",
+     "Medium"
+    ],
+    [
+     "2 TLS 1.3",
+     "Outside-in handshake test of every public hostname",
+     "Negotiated TLS version, key exchange group and cipher, certificate key and signature, whether old protocols or plain HTTP still answer. Keep the result before and after each change as the validation record.",
+     "TLS 1.3 with a hybrid group negotiated; nothing below TLS 1.2 answers; each change validated and documented",
+     "Hostnames: aws route53 list-hosted-zones, then aws route53 list-resource-record-sets --hosted-zone-id ID --query 'ResourceRecordSets[].Name'. Test with the command under Everything else.",
+     "Hostnames: az network dns record-set list -g RG -z ZONE -o table. Test with the command under Everything else.",
+     "With OpenSSL 3.5 or later: openssl s_client -connect HOST:443 -groups SecP384r1MLKEM1024:X25519MLKEM768:SecP256r1MLKEM768 </dev/null 2>/dev/null | grep -E 'Negotiated TLS1.3 group|Cipher is|Peer signature type'. Old protocols: testssl.sh HOST",
+     "High if anything below TLS 1.2 or plain HTTP answers"
+    ],
+    [
+     "3 CAs and roots of trust",
+     "Certificate authorities you run",
+     "Each root and issuing authority: key type and size, lifetime, where the key is held, owner, what trusts it",
+     "Roots on RSA 3072 bits or P-384 as the base (2048 only for legacy support); a post-quantum authority stood up alongside, on ML-DSA-87 to match CNSA 2.0",
+     "aws acm-pca list-certificate-authorities --query 'CertificateAuthorities[].[Arn,Type,CertificateAuthorityConfiguration.KeyAlgorithm,Status]'. Private CA can create ML-DSA authorities.",
+     "Authorities on VMs (AD CS on Windows Server 2025 can issue ML-DSA), Key Vault certificates whose issuer is Self, cert-manager issuers: kubectl get issuers,clusterissuers -A",
+     "On-premises AD CS, OpenSSL or HashiCorp Vault authorities, device enrolment authorities in Intune or Jamf",
+     "Medium"
+    ],
+    [
+     "3 CAs and roots of trust",
+     "Certificate authorities and roots your providers run",
+     "Which public and provider authorities issue your certificates, their key types, and each provider's post-quantum plan",
+     "Every provider asked for its plan for post-quantum authorities and roots, with the answers on file",
+     "Amazon Trust Services behind ACM certificates (aws acm list-certificates), the RDS certificate authority on each database, the issuers of imported certificates",
+     "The issuers behind App Service, Front Door and Key Vault managed certificates",
+     "Let's Encrypt, DigiCert, Sectigo and others; SaaS products that issue certificates for your domains",
+     "Low"
+    ],
+    [
+     "3 CAs and roots of trust",
+     "Hardware roots of trust and boot integrity",
+     "Secure Boot and TPM state, how firmware and boot images are signed, HSM models and firmware, each vendor's post-quantum roadmap",
+     "Secure Boot and TPM on wherever supported; new hardware bought with a commitment to quantum-resistant firmware signing (LMS or XMSS)",
+     "aws ec2 describe-instances --query 'Reservations[].Instances[].[InstanceId,BootMode,TpmSupport]'; aws cloudhsmv2 describe-clusters",
+     "Resource Graph: resources | where type =~ 'microsoft.compute/virtualmachines' | project name, properties.securityProfile.securityType, properties.securityProfile.uefiSettings",
+     "Servers, laptops and network gear: UEFI Secure Boot, TPM version and firmware level; on-premises HSMs and smart cards",
+     "Medium"
+    ],
+    [
+     "4 Certificates and signing",
+     "Server certificates",
+     "Subject, key type and size or curve, signature algorithm, issuer, expiry, auto renewal, where bound, owning team",
+     "RSA 3072 bits or more, or ECDSA P-384, signed with SHA-384; renewal automated; an owner for each. RSA 2048 and P-256 recorded as flagged and replaced at the next renewal.",
+     "aws acm list-certificates --includes keyTypes=RSA_1024,RSA_2048,RSA_3072,RSA_4096,EC_prime256v1,EC_secp384r1,EC_secp521r1 --query 'CertificateSummaryList[].[DomainName,KeyAlgorithm,Status,InUse,NotAfter]' (repeat in us-east-1 for CloudFront); aws iam list-server-certificates. ACM can issue EC_secp384r1.",
+     "az keyvault certificate list --vault-name VAULT -o table; az keyvault certificate show --vault-name VAULT -n CERT --query policy.keyProperties. Resource Graph: resources | where type =~ 'microsoft.web/certificates' | project name, properties.subjectName, properties.expirationDate",
+     "Certificates on servers and appliances (openssl x509 -in FILE -noout -text), custom domains in SaaS products, a certificate transparency search for your domains (crt.sh)",
+     "Low; Medium if expired and still in use"
+    ],
+    [
+     "4 Certificates and signing",
+     "Client, device and user certificates",
+     "Certificates used for mutual TLS, VPN, Wi-Fi, device enrolment and smart card sign-in: key types, issuer, lifetime, owner",
+     "The same key sizes as server certificates; any credential that cannot be reissued goes on the mitigation plan",
+     "aws iot list-certificates; aws rolesanywhere list-trust-anchors (Roles Anywhere accepts ML-DSA trust anchors); client certificates used for mutual TLS on API Gateway and load balancers",
+     "Entra certificate-based authentication authorities, Intune certificate profiles, Application Gateway and API Management client certificates",
+     "VPN and Wi-Fi client certificates, smart cards, certificates on mobile devices",
+     "Low"
+    ],
+    [
+     "4 Certificates and signing",
+     "Trust stores, pinned certificates and trust anchors",
+     "Every place a root or intermediate certificate is configured or pinned: operating systems, runtimes, containers, appliances, mobile apps, mutual TLS trust stores",
+     "Old chains and anchors removed once replaced; new anchors installed so systems recognise future certificates and signed updates",
+     "aws elbv2 describe-trust-stores; aws apigateway get-domain-names --query 'items[].[domainName,mutualTlsAuthentication.truststoreUri]'; the RDS certificate bundle your clients use",
+     "Application Gateway trusted root and client certificates, API Management CA certificates, root certificates loaded into App Service",
+     "OS and Java trust stores, certificates baked into container images, pinned certificates in mobile and desktop apps, appliance trust lists",
+     "Medium"
+    ],
+    [
+     "4 Certificates and signing",
+     "Code, container and release signing",
+     "What is signed (images, installers, updates, firmware, packages, commits), with which key and algorithm, where the key is held, who owns the process, whether signatures are checked on install",
+     "LMS or XMSS, or ML-DSA-87, for firmware and software signing; until then RSA 3072 bits or more or P-384 with keys in an HSM; verification enforced",
+     "aws signer list-signing-profiles; aws lambda list-code-signing-configs; aws ecr describe-repositories, then check images for signatures. KMS and Private CA support ML-DSA code signing.",
+     "az acr list --query '[].{name:name, trust:policies.trustPolicy.status}' -o table; Trusted Signing accounts; signing steps in pipelines. Key Vault has no generally available post-quantum signing key.",
+     "Apple Developer ID and Windows code signing certificates, auto-update manifests for desktop apps, package registry publishing, GPG keys, Git commit signing",
+     "Medium"
+    ],
+    [
+     "4 Certificates and signing",
+     "Token and assertion signing",
+     "Algorithm and key size behind SAML assertions, OpenID Connect and JWT tokens, and signed webhooks or API requests",
+     "RSA 3072 bits or more or P-384 where you control the key; HMAC with SHA-384 and a secret of 256 bits or more where symmetric. RS256 on 2048-bit keys and ES256 recorded as flagged.",
+     "aws cognito-idp list-user-pools --max-results 50 (Cognito signs with RS256 and offers no setting); aws iam list-saml-providers; the token libraries in your own services",
+     "Entra and External ID sign tokens with RSA and offer no setting; the SAML signing certificate on each enterprise app; B2C policy keys",
+     "Okta, Auth0 or other identity providers; JWT settings in your applications; webhook signing secrets from vendors",
+     "Low"
+    ],
+    [
+     "4 Certificates and signing",
+     "DNS and email signing",
+     "DNSSEC on or off for each zone and its algorithm; DKIM key size and rotation; SPF and DMARC",
+     "DNSSEC on; DKIM at 2048 bits or more. Route 53 and Azure DNS both sign with ECDSA P-256, which is on the flag list, so record it as a provider limit.",
+     "aws route53 list-hosted-zones, then aws route53 get-dnssec --hosted-zone-id ID; aws sesv2 list-email-identities, then aws sesv2 get-email-identity --email-identity NAME --query DkimAttributes",
+     "az network dns zone list -o table; az network dns dnssec-config show -g RG -z ZONE",
+     "DNSSEC at your registrar or DNS host; DKIM for Microsoft 365, Google Workspace and marketing tools",
+     "Low"
+    ],
+    [
+     "5 Updates",
+     "Managed runtimes and service versions",
+     "Runtime or engine version of every managed service, its end-of-support date, and whether a newer version adds post-quantum support",
+     "Supported versions everywhere; upgraded where the newer version unlocks post-quantum settings",
+     "aws lambda list-functions --query 'Functions[].[FunctionName,Runtime]'; aws rds describe-db-instances --query 'DBInstances[].[DBInstanceIdentifier,Engine,EngineVersion]' (PostgreSQL 18 unlocks ssl_groups); aws eks describe-cluster --name NAME --query cluster.version",
+     "az webapp config show -g RG -n NAME --query '{linux:linuxFxVersion, dotnet:netFrameworkVersion}'; AKS and database versions from Resource Graph",
+     "Runtime versions on other hosting platforms and in SaaS-hosted code",
+     "Medium"
+    ],
+    [
+     "5 Updates",
+     "Operating systems, TLS libraries and SDKs",
+     "OS version and patch level, OpenSSL or other TLS library version, language runtime, cloud SDK versions, container base images",
+     "OpenSSL 3.5 or later, Go 1.24 or later, or an equivalent that supports hybrid groups; current SDKs. Widely deployed, internet-facing and shared systems updated first.",
+     "aws ssm describe-instance-information --query 'InstanceInformationList[].[InstanceId,PlatformName,PlatformVersion]'; aws ecr describe-images --repository-name NAME --query 'imageDetails[].[imageTags[0],imagePushedAt]'; openssl version on each host",
+     "Azure Update Manager; resources | where type =~ 'microsoft.compute/virtualmachines' | project name, properties.storageProfile.imageReference; openssl version on each host",
+     "On-premises servers and build machines; dependency files in each repository (package.json, requirements.txt, go.mod)",
+     "Medium"
+    ],
+    [
+     "5 Updates",
+     "Network and security appliance firmware",
+     "Make, model, firmware version, whether an update adds post-quantum options for TLS, IPsec or management access, and the vendor's answer if not",
+     "Current firmware; post-quantum features enabled where shipped; vendors without a plan flagged for replacement",
+     "Firewall and router appliances from AWS Marketplace running on EC2: version from each appliance's console",
+     "Network virtual appliances from Azure Marketplace: version from each appliance's console",
+     "Firewalls, routers, switches, wireless controllers, load balancers, VPN concentrators, HSMs",
+     "Medium"
+    ],
+    [
+     "5 Updates",
+     "Laptops, phones and browsers",
+     "OS versions, browser versions, disk encryption, device management coverage",
+     "Supported OS and current browsers on every device, managed centrally",
+     "Not applicable",
+     "Intune device inventory, if used",
+     "Device management console (Intune, Jamf, Kandji); unmanaged devices found through sign-in logs",
+     "Low"
+    ],
+    [
+     "5 Updates",
+     "Operational technology and embedded devices",
+     "Controllers, plant systems, building systems, cameras, printers and IoT devices: firmware, protocols, how they authenticate and encrypt, what they connect to",
+     "Isolated from general networks; updated where the vendor allows; the rest on the mitigation plan",
+     "aws iot list-things; aws greengrassv2 list-core-devices",
+     "az iot hub list -o table; az iot hub device-identity list --hub-name NAME -o table",
+     "Site walk-through and vendor documentation; a passive scan of plant and building networks",
+     "Medium"
+    ],
+    [
+     "5 Updates",
+     "Vendor and SaaS readiness",
+     "Each vendor asked the questions in NSA's guide, Post-quantum questions to ask your vendors; their answers, dates and roadmap; contract terms",
+     "An answer on file from every vendor that handles sensitive data; post-quantum requirements written into new purchases",
+     "AWS's published post-quantum pages and service announcements",
+     "Microsoft's Quantum Safe Program, which targets 2029",
+     "Model providers, payment, email, source control, CRM and every other SaaS product; managed service providers",
+     "Medium"
+    ],
+    [
+     "5 Updates",
+     "Upgrade record: tested first, then locked to the approved profile",
+     "For each upgrade: where it was tested, when it went to production, and the check that the product now uses only the approved settings",
+     "Every upgrade tested before production; no non-post-quantum defaults left on afterwards",
+     "Test in a separate account or staging environment; confirm with the handshake test and the log fields in the detection row",
+     "Test in a separate subscription or deployment slot; confirm with the handshake test",
+     "Change records in your ticketing system",
+     "Medium"
+    ],
+    [
+     "6 Triage and detection",
+     "Systems that cannot be upgraded yet",
+     "Product, affected algorithm, mission criticality, why it is stuck, and the proposed path forward (plan of action and milestones, hardware refresh, or both). Goes on the Mitigation plan tab.",
+     "Every stuck system has a plan, starting with the highest-use and highest-impact ones; moved to CNSA 1.0 settings in the interim where possible",
+     "From the findings: anything with no fix available yet, such as services with no post-quantum setting",
+     "The same, for example Application Gateway listeners and Key Vault keys",
+     "Legacy servers, appliances and plant systems",
+     "High when internet-facing with long-lived data"
+    ],
+    [
+     "6 Triage and detection",
+     "Isolation of systems that cannot be upgraded",
+     "How each stuck system is segmented or its traffic path restricted, and what post-quantum front end sits before it",
+     "Isolation applied everywhere practical",
+     "Private subnets and security groups, PrivateLink, or a CloudFront distribution or load balancer with a post-quantum policy in front",
+     "Private endpoints and network security groups, or Front Door in front",
+     "Separate VLANs and firewall rules, VPN-only access, a reverse proxy with current TLS in front of the legacy system",
+     "Medium"
+    ],
+    [
+     "6 Triage and detection",
+     "Live detection of weak cryptography in traffic",
+     "TLS version, cipher and key exchange group actually negotiated, by client; legacy protocols still seen on the network",
+     "Detection running on every internet-facing service and used to confirm that each fix worked",
+     "CloudTrail: tlsDetails.tlsVersion and tlsDetails.keyExchange on KMS, Secrets Manager and S3 events. Load balancers: tls_protocol and tls_keyexchange in connection logs. CloudFront and S3 access logs give TLS version and cipher only.",
+     "Log Analytics: StorageBlobLogs | summarize count() by TlsVersion; AzureDiagnostics | where Category == 'FrontDoorAccessLog' | summarize count() by securityProtocol_s; the same for ApplicationGatewayAccessLog by sslProtocol_s. Version and cipher only.",
+     "Zeek or Suricata on a network tap or mirror port (the ssl log records version, cipher and curve); firewall TLS inspection logs",
+     "Medium"
+    ],
+    [
+     "6 Triage and detection",
+     "Audit log integrity",
+     "Whether audit logs are tamper-evident and how long they are kept",
+     "Integrity validation or immutability on; logs kept at least a year",
+     "aws cloudtrail describe-trails --query 'trailList[].[Name,IsMultiRegionTrail,LogFileValidationEnabled,KmsKeyId]'",
+     "az monitor diagnostic-settings subscription list -o table; the immutability policy on the log storage container",
+     "Log server or SIEM retention and write-once storage",
+     "High when audit evidence depends on it"
+    ],
+    [
+     "6 Triage and detection",
+     "Posture tools cross-check",
+     "Open findings about TLS, encryption and certificates in the cloud providers' own security tools",
+     "Findings triaged; nothing there contradicts the inventory",
+     "aws securityhub get-findings --filters '{\"RecordState\":[{\"Value\":\"ACTIVE\",\"Comparison\":\"EQUALS\"}]}' --max-items 100; AWS Config rules; Trusted Advisor",
+     "Defender for Cloud recommendations filtered on encryption and TLS; az policy state summarize",
+     "Vulnerability scanner findings for TLS and certificates (Nessus, Qualys or similar)",
+     "Low"
+    ],
+    [
+     "6 Triage and detection",
+     "Repeat scans and progress review",
+     "Date of each scan, what changed since the last one, items closed, and the next scan date",
+     "Rescanned on a set schedule; the inventory and mitigation plans decide the next upgrades",
+     "Rerun this checklist's AWS commands",
+     "Rerun this checklist's Azure queries",
+     "Rerun the scans and vendor checks",
+     "Not applicable"
+    ]
+   ],
+   "widths": [
+    8,
+    24,
+    34,
+    46,
+    46,
+    62,
+    62,
+    46,
+    24
+   ],
+   "freeze": [
+    7,
+    0
+   ],
+   "bold_column": 3,
+   "done_column": 1,
+   "filter": true,
+   "dropdowns": {
+    "1": [
+     "Yes"
+    ],
+    "2": [
+     "1 Inventory",
+     "2 TLS 1.3",
+     "3 CAs and roots of trust",
+     "4 Certificates and signing",
+     "5 Updates",
+     "6 Triage and detection"
+    ]
+   }
+  },
+  {
+   "name": "Algorithms",
+   "header": [
+    "Use",
+    "CNSA 2.0 (post-quantum target)",
+    "CNSA 1.0 (approved classical, for the interim)",
+    "Flag when you find it"
+   ],
+   "rows": [
+    [
+     "Symmetric encryption",
+     "AES with 256-bit keys",
+     "AES with 256-bit keys",
+     "AES-128 or AES-192, 3DES, RC4. ChaCha20 is on neither list."
+    ],
+    [
+     "Hashing",
+     "SHA-384 or SHA-512",
+     "SHA-384",
+     "MD5 and SHA-1. SHA-256 is below both lists."
+    ],
+    [
+     "Key establishment",
+     "ML-KEM-1024",
+     "ECDH on P-384; Diffie-Hellman or RSA with a modulus of 3072 bits or more",
+     "X25519, P-256 and any curve other than P-384 or P-521; Diffie-Hellman below 3072 bits; IKE groups 22 to 24; RSA 2048"
+    ],
+    [
+     "Digital signatures",
+     "ML-DSA-87",
+     "ECDSA on P-384; RSA with a modulus of 3072 bits or more",
+     "DSA; EdDSA (Ed25519, Ed448); ECDSA on P-256 or secp256k1; RSA 2048"
+    ],
+    [
+     "Firmware and software signing",
+     "LMS or XMSS (LMS SHA-256/192 recommended); ML-DSA-87 is also approved for this",
+     "ECDSA on P-384, or RSA 3072 bits or more",
+     "Anything flagged in the signatures row"
+    ],
+    [
+     "Hardware integrity checks",
+     "SHA3-384 or SHA3-512, for internal hardware functions such as boot-up checks only",
+     "",
+     ""
+    ],
+    [
+     "Roots of trust and certificate authorities",
+     "A post-quantum authority, or a provider that runs one",
+     "RSA 3072 bits or P-384 as the base size; 2048 bits only where legacy support needs it",
+     "Roots on P-256, or on RSA 2048 without a legacy reason"
+    ],
+    [
+     "TLS",
+     "TLS 1.3 with post-quantum settings on; if a hybrid is needed, one configured to RFC 10024",
+     "TLS 1.3 with the strongest approved classical options; TLS 1.2 only where 1.3 is impossible, following CNSA 1.0",
+     "TLS 1.1 and older; weaker elliptic curves and deprecated Diffie-Hellman options left in the preference lists"
+    ],
+    [
+     "Hybrid TLS groups (RFC 10024)",
+     "SecP384r1MLKEM1024 is the one group that pairs ML-KEM-1024 with P-384",
+     "",
+     "X25519MLKEM768 and SecP256r1MLKEM768 use ML-KEM-768 with X25519 or P-256, so they fall outside the CNSA sizes. Record them, but they still beat any classical group against harvest now, decrypt later."
+    ],
+    [
+     "Other",
+     "",
+     "",
+     "Pairing-based cryptography"
+    ],
+    [
+     "Scope of these lists",
+     "CNSA 2.0 is the profile for National Security Systems. Outside them, the NIST standards (FIPS 203, 204 and 205) at other sizes are also post-quantum, and are what most commercial services offer today.",
+     "",
+     ""
+    ],
+    [
+     "Source",
+     "NSA PP-26-4956, December 2026: page 1 for the flag list, appendix tables I and II for the approved algorithms",
+     "",
+     ""
+    ]
+   ],
+   "widths": [
+    30,
+    52,
+    52,
+    62
+   ],
+   "freeze": [
+    1,
+    0
+   ],
+   "bold_column": 1,
+   "dropdowns": {}
+  },
+  {
+   "name": "Findings",
+   "header": [
+    "Priority",
+    "Resource",
+    "Post-quantum status",
+    "Current crypto",
+    "Action",
+    "NSA action",
+    "Platform",
+    "Service or product",
+    "Account, subscription or site",
+    "Region",
+    "Controlled by",
+    "Owner",
+    "Target date",
+    "On NSA flag list",
+    "Long-lived data",
+    "Internet-facing",
+    "Mission critical or widely depended on",
+    "Notes"
+   ],
+   "rows": [],
+   "widths": [
+    10,
+    34,
+    24,
+    48,
+    56,
+    24,
+    12,
+    26,
+    38,
+    14,
+    14,
+    18,
+    14,
+    14,
+    14,
+    14,
+    22,
+    40
+   ],
+   "freeze": [
+    1,
+    2
+   ],
+   "bold_column": 2,
+   "filter": true,
+   "date_columns": [
+    13
+   ],
+   "dropdowns": {
+    "1": [
+     "High",
+     "Medium",
+     "Low"
+    ],
+    "3": [
+     "PQ hybrid on",
+     "Quantum-safe (symmetric)",
+     "Quantum-vulnerable",
+     "Not encrypted",
+     "Not enforced",
+     "Not enabled",
+     "Unconfirmed",
+     "Expired or unused"
+    ],
+    "6": [
+     "1 Inventory",
+     "2 TLS 1.3",
+     "3 CAs and roots of trust",
+     "4 Certificates and signing",
+     "5 Updates",
+     "6 Triage and detection"
+    ],
+    "7": [
+     "AWS",
+     "Azure",
+     "On-premises",
+     "SaaS",
+     "Endpoint",
+     "Other cloud"
+    ],
+    "11": [
+     "You",
+     "Provider",
+     "Vendor"
+    ],
+    "14": [
+     "Yes",
+     "No"
+    ],
+    "15": [
+     "Yes",
+     "No",
+     "Unknown"
+    ],
+    "16": [
+     "Yes",
+     "No"
+    ],
+    "17": [
+     "Yes",
+     "No"
+    ]
+   }
+  },
+  {
+   "name": "Products",
+   "header": [
+    "Make",
+    "Model or service",
+    "Version or patch level",
+    "Owner",
+    "Where it is used",
+    "Algorithms in use",
+    "Platform",
+    "Post-quantum update available",
+    "Vendor asked on",
+    "Vendor answer",
+    "Notes"
+   ],
+   "rows": [],
+   "widths": [
+    20,
+    28,
+    22,
+    18,
+    30,
+    30,
+    14,
+    20,
+    16,
+    38,
+    38
+   ],
+   "freeze": [
+    1,
+    1
+   ],
+   "filter": true,
+   "date_columns": [
+    9
+   ],
+   "dropdowns": {
+    "7": [
+     "AWS",
+     "Azure",
+     "On-premises",
+     "SaaS",
+     "Endpoint",
+     "Other cloud"
+    ],
+    "8": [
+     "Yes",
+     "No",
+     "Unknown",
+     "Not needed"
+    ]
+   }
+  },
+  {
+   "name": "Mitigation plan",
+   "header": [
+    "Product or system",
+    "Affected algorithm",
+    "Mission criticality",
+    "Why it cannot be fixed yet",
+    "Interim measure",
+    "Isolation in place",
+    "Detection in place",
+    "Path forward",
+    "Owner",
+    "Target date",
+    "Review date"
+   ],
+   "rows": [],
+   "widths": [
+    28,
+    24,
+    16,
+    40,
+    40,
+    30,
+    30,
+    28,
+    18,
+    14,
+    14
+   ],
+   "freeze": [
+    1,
+    1
+   ],
+   "filter": true,
+   "date_columns": [
+    10,
+    11
+   ],
+   "dropdowns": {
+    "3": [
+     "High",
+     "Medium",
+     "Low"
+    ],
+    "8": [
+     "Plan of action and milestones",
+     "Hardware refresh",
+     "Both",
+     "Vendor update",
+     "Retire"
+    ]
+   }
+  }
+ ]
+}

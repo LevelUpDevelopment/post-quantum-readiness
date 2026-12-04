@@ -1,0 +1,4 @@
+// Services that can turn off key-based (local) sign-in, and whether they have
+resources
+| where isnotnull(properties.disableLocalAuth)
+| project id, name, type, subscriptionId, resourceGroup, localAuthDisabled=properties.disableLocalAuth

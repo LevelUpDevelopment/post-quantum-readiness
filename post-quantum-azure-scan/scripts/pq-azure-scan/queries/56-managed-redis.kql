@@ -1,0 +1,4 @@
+// Azure Managed Redis and Redis Enterprise: client protocol (Encrypted or Plaintext) and minimum TLS
+resources
+| where type in~ ('microsoft.cache/redisenterprise','microsoft.cache/redisenterprise/databases')
+| project id, name, type, subscriptionId, resourceGroup, sku=sku.name, minimumTls=properties.minimumTlsVersion, clientProtocol=properties.clientProtocol, accessKeysAuthentication=properties.accessKeysAuthentication

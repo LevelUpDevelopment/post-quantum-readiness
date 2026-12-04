@@ -1,0 +1,4 @@
+# MSK (Kafka) clusters and their encryption in transit
+scope: regional
+command: kafka list-clusters-v2
+rows: .ClusterInfoList[]? | {name: .ClusterName, type: .ClusterType, state: .State, clientBroker: .Provisioned.EncryptionInfo.EncryptionInTransit.ClientBroker, inCluster: .Provisioned.EncryptionInfo.EncryptionInTransit.InCluster, unauthenticatedAccess: .Provisioned.ClientAuthentication.Unauthenticated.Enabled}

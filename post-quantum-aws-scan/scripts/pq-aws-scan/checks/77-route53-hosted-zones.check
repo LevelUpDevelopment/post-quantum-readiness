@@ -1,0 +1,4 @@
+# Route 53 hosted zones
+scope: global
+command: route53 list-hosted-zones
+rows: .HostedZones[]? | {id: (.Id | sub("^/hostedzone/"; "")), name: .Name, private: .Config.PrivateZone, recordSets: .ResourceRecordSetCount}

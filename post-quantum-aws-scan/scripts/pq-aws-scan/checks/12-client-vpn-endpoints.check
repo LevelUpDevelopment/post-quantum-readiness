@@ -1,0 +1,4 @@
+# Client VPN endpoints: protocol, server certificate and sign-in method
+scope: regional
+command: ec2 describe-client-vpn-endpoints
+rows: .ClientVpnEndpoints[]? | {id: .ClientVpnEndpointId, status: .Status.Code, transport: .TransportProtocol, vpnProtocol: .VpnProtocol, serverCertificateArn: .ServerCertificateArn, authentication: [.AuthenticationOptions[]?.Type], dnsName: .DnsName}

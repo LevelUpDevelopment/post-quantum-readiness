@@ -1,0 +1,4 @@
+# API Gateway REST APIs and their TLS security policy
+scope: regional
+command: apigateway get-rest-apis
+rows: .items[]? | {id: .id, name: .name, endpointTypes: .endpointConfiguration.types, securityPolicy: .securityPolicy, endpointAccessMode: .endpointAccessMode, executeApiDisabled: .disableExecuteApiEndpoint}

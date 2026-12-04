@@ -1,0 +1,6 @@
+// Every resource that has a minimum TLS version setting, whatever the service
+resources
+| extend a=tostring(properties.minimumTlsVersion), b=tostring(properties.minimalTlsVersion), c=tostring(properties.minTlsVersion), d=tostring(properties.minimumTlsVersionAllowed)
+| extend minimumTls=iff(isnotempty(a), a, iff(isnotempty(b), b, iff(isnotempty(c), c, d)))
+| where isnotempty(minimumTls)
+| project id, name, type, subscriptionId, resourceGroup, minimumTls

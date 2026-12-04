@@ -1,0 +1,4 @@
+// Azure Cache for Redis: non-TLS port, minimum TLS, public access (the service retires September 30, 2028)
+resources
+| where type =~ 'microsoft.cache/redis'
+| project id, name, subscriptionId, resourceGroup, sku=properties.sku.name, hostName=properties.hostName, tlsPort=properties.sslPort, nonTlsPortEnabled=properties.enableNonSslPort, minimumTls=properties.minimumTlsVersion, publicNetworkAccess=properties.publicNetworkAccess, accessKeysDisabled=properties.disableAccessKeyAuthentication, redisVersion=properties.redisVersion

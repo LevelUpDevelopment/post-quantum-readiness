@@ -1,0 +1,4 @@
+# Private certificate authorities and their key and signing algorithms
+scope: regional
+command: acm-pca list-certificate-authorities
+rows: .CertificateAuthorities[]? | {arn: .Arn, type: .Type, status: .Status, keyAlgorithm: .CertificateAuthorityConfiguration.KeyAlgorithm, signingAlgorithm: .CertificateAuthorityConfiguration.SigningAlgorithm, notAfter: .NotAfter, usageMode: .UsageMode}

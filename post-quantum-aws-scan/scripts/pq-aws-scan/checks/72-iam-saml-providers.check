@@ -1,0 +1,4 @@
+# SAML identity providers trusted by this account
+scope: global
+command: iam list-saml-providers
+rows: .SAMLProviderList[]? | {arn: .Arn, validUntil: .ValidUntil, created: .CreateDate}

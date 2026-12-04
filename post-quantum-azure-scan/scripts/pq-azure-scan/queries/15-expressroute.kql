@@ -1,0 +1,4 @@
+// ExpressRoute circuits and ExpressRoute Direct ports (check MACsec settings by hand)
+resources
+| where type in~ ('microsoft.network/expressroutecircuits','microsoft.network/expressrouteports')
+| project id, name, type, subscriptionId, resourceGroup, sku=sku.name

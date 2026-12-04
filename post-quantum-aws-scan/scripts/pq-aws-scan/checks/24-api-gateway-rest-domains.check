@@ -1,0 +1,4 @@
+# API Gateway REST custom domain names and their TLS security policy
+scope: regional
+command: apigateway get-domain-names
+rows: .items[]? | {domainName: .domainName, securityPolicy: .securityPolicy, endpointTypes: .endpointConfiguration.types, regionalDomainName: .regionalDomainName, distributionDomainName: .distributionDomainName, certificateArn: (.regionalCertificateArn // .certificateArn)}

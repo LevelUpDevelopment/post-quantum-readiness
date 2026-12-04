@@ -1,0 +1,4 @@
+# Security group rules that allow inbound traffic from anywhere on the internet
+scope: regional
+command: ec2 describe-security-groups
+rows: .SecurityGroups[]? | . as $g | .IpPermissions[]? | . as $p | ([.IpRanges[]?.CidrIp, .Ipv6Ranges[]?.CidrIpv6] | map(select(. == "0.0.0.0/0" or . == "::/0"))) as $open | select(($open | length) > 0) | {groupId: $g.GroupId, groupName: $g.GroupName, vpcId: $g.VpcId, protocol: $p.IpProtocol, fromPort: $p.FromPort, toPort: $p.ToPort, source: ($open | join(" "))}

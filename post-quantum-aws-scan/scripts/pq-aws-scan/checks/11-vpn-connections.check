@@ -1,0 +1,4 @@
+# Site-to-Site VPN connections and the algorithms each tunnel allows (pre-shared keys are never kept)
+scope: regional
+command: ec2 describe-vpn-connections
+rows: .VpnConnections[]? | {id: .VpnConnectionId, state: .State, type: .Type, category: .Category, customerGatewayId: .CustomerGatewayId, transitGatewayId: .TransitGatewayId, vpnGatewayId: .VpnGatewayId, tunnels: [.Options.TunnelOptions[]? | {outsideIp: .OutsideIpAddress, ikeVersions: [.IkeVersions[]?.Value], phase1Encryption: [.Phase1EncryptionAlgorithms[]?.Value], phase1Integrity: [.Phase1IntegrityAlgorithms[]?.Value], phase1DhGroups: [.Phase1DHGroupNumbers[]?.Value], phase2Encryption: [.Phase2EncryptionAlgorithms[]?.Value], phase2Integrity: [.Phase2IntegrityAlgorithms[]?.Value], phase2DhGroups: [.Phase2DHGroupNumbers[]?.Value]}]}

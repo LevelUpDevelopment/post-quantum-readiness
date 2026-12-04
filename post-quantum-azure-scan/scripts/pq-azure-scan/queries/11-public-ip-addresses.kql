@@ -1,0 +1,4 @@
+// Public IP addresses and what each is attached to
+resources
+| where type =~ 'microsoft.network/publicipaddresses'
+| project id, name, subscriptionId, resourceGroup, location, ip=properties.ipAddress, fqdn=properties.dnsSettings.fqdn, attachedTo=properties.ipConfiguration.id, sku=sku.name

@@ -1,0 +1,4 @@
+// Container Apps environments: encryption between apps and internal-only setting
+resources
+| where type =~ 'microsoft.app/managedenvironments'
+| project id, name, subscriptionId, resourceGroup, peerEncryption=properties.peerTrafficConfiguration.encryption.enabled, mutualTls=properties.peerAuthentication.mtls.enabled, internalOnly=properties.vnetConfiguration.internal

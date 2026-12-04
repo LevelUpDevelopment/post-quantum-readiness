@@ -1,0 +1,5 @@
+// VMs still using Azure Disk Encryption, which retires September 15, 2028
+resources
+| where type =~ 'microsoft.compute/virtualmachines/extensions'
+| where name startswith 'AzureDiskEncryption'
+| project id, name, subscriptionId, resourceGroup, publisher=properties.publisher, version=properties.typeHandlerVersion

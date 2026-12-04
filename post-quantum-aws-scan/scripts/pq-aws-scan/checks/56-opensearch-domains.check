@@ -1,0 +1,4 @@
+# OpenSearch domains (details are read in a second step)
+scope: regional
+command: opensearch list-domain-names
+rows: .DomainNames[]? | {name: .DomainName, engineType: .EngineType}

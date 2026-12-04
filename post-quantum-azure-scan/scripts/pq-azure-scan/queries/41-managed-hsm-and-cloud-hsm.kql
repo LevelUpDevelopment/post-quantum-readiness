@@ -1,0 +1,4 @@
+// Managed HSM, Cloud HSM and Dedicated HSM resources
+resources
+| where type in~ ('microsoft.keyvault/managedhsms','microsoft.hardwaresecuritymodules/cloudhsmclusters','microsoft.hardwaresecuritymodules/dedicatedhsms')
+| project id, name, type, subscriptionId, resourceGroup, sku=sku.name

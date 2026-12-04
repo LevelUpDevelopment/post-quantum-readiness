@@ -1,0 +1,4 @@
+# S3 buckets (encryption and TLS policy are read in a second step)
+scope: global
+command: s3api list-buckets
+rows: .Buckets[]? | {name: .Name, created: .CreationDate, bucketRegion: .BucketRegion}

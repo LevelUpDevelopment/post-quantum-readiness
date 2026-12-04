@@ -1,0 +1,17 @@
+# Scan results are a map of someone's environment: never commit them
+pq-aws-scan-results-*/
+pq-azure-scan-results-*/
+pq-aws-scan-results-*.zip
+pq-azure-scan-results-*.zip
+tls-handshake-results.csv
+errors.log
+endpoints.txt
+
+# Built hand-off packages
+pq-aws-scan.zip
+pq-azure-scan.zip
+*.skill
+
+__pycache__/
+*.pyc
+.DS_Store

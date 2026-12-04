@@ -1,0 +1,5 @@
+// Application Gateway listeners: protocol, hostnames and certificate reference
+resources
+| where type =~ 'microsoft.network/applicationgateways'
+| mv-expand l=properties.httpListeners
+| project id, gateway=name, subscriptionId, resourceGroup, listener=tostring(l.name), protocol=l.properties.protocol, hostName=l.properties.hostName, hostNames=l.properties.hostNames, sslCertificate=l.properties.sslCertificate.id, sslProfile=l.properties.sslProfile.id

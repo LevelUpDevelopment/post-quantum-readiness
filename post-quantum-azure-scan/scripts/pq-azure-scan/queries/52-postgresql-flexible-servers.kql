@@ -1,0 +1,4 @@
+// PostgreSQL flexible servers: version, public access, sign-in methods
+resources
+| where type =~ 'microsoft.dbforpostgresql/flexibleservers'
+| project id, name, subscriptionId, resourceGroup, version=properties.version, publicNetworkAccess=properties.network.publicNetworkAccess, passwordAuth=properties.authConfig.passwordAuth, entraAuth=properties.authConfig.activeDirectoryAuth, dataEncryption=properties.dataEncryption.type

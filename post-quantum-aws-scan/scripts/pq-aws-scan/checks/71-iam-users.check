@@ -1,0 +1,4 @@
+# IAM users
+scope: global
+command: iam list-users
+rows: .Users[]? | {userName: .UserName, created: .CreateDate, passwordLastUsed: .PasswordLastUsed}

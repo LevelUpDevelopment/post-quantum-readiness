@@ -1,0 +1,4 @@
+# Classic Load Balancers and their listeners
+scope: regional
+command: elb describe-load-balancers
+rows: .LoadBalancerDescriptions[]? | {name: .LoadBalancerName, dnsName: .DNSName, scheme: .Scheme, listeners: [.ListenerDescriptions[]? | {protocol: .Listener.Protocol, port: .Listener.LoadBalancerPort, instanceProtocol: .Listener.InstanceProtocol, policies: .PolicyNames}]}

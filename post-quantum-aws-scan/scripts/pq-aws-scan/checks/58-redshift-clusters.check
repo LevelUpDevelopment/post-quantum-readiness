@@ -1,0 +1,4 @@
+# Redshift clusters: encryption and public access
+scope: regional
+command: redshift describe-clusters
+rows: .Clusters[]? | {id: .ClusterIdentifier, encrypted: .Encrypted, publiclyAccessible: .PubliclyAccessible, endpoint: .Endpoint.Address, version: .ClusterVersion}

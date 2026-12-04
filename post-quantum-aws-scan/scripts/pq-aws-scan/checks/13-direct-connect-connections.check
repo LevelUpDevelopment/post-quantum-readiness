@@ -1,0 +1,4 @@
+# Direct Connect connections and whether MACsec encryption is in use (keys are never kept)
+scope: regional
+command: directconnect describe-connections
+rows: .connections[]? | {name: .connectionName, id: .connectionId, state: .connectionState, location: .location, bandwidth: .bandwidth, macSecCapable: .macSecCapable, encryptionMode: .encryptionMode, portEncryptionStatus: .portEncryptionStatus}

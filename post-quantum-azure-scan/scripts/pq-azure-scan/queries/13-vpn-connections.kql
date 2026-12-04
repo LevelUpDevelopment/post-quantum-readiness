@@ -1,0 +1,4 @@
+// Site-to-site and VNet-to-VNet connections with their IKE version and custom IPsec policy (empty means Azure defaults)
+resources
+| where type =~ 'microsoft.network/connections'
+| project id, name, subscriptionId, resourceGroup, connectionType=properties.connectionType, protocol=properties.connectionProtocol, ipsecPolicies=properties.ipsecPolicies, usePolicyBasedTrafficSelectors=properties.usePolicyBasedTrafficSelectors

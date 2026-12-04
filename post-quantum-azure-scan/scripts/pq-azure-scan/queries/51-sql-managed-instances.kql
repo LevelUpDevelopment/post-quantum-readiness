@@ -1,0 +1,4 @@
+// Azure SQL managed instances: minimum TLS and public endpoint
+resources
+| where type =~ 'microsoft.sql/managedinstances'
+| project id, name, subscriptionId, resourceGroup, minimumTls=properties.minimalTlsVersion, publicDataEndpoint=properties.publicDataEndpointEnabled, customerKeyId=properties.keyId

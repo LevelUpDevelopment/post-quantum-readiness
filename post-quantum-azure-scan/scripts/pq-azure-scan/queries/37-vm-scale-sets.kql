@@ -1,0 +1,4 @@
+// Virtual machine scale sets: image and security settings
+resources
+| where type =~ 'microsoft.compute/virtualmachinescalesets'
+| project id, name, subscriptionId, resourceGroup, capacity=sku.capacity, image=properties.virtualMachineProfile.storageProfile.imageReference, securityType=properties.virtualMachineProfile.securityProfile.securityType, encryptionAtHost=properties.virtualMachineProfile.securityProfile.encryptionAtHost

@@ -1,0 +1,4 @@
+// MySQL flexible servers: version and public access
+resources
+| where type =~ 'microsoft.dbformysql/flexibleservers'
+| project id, name, subscriptionId, resourceGroup, version=properties.version, publicNetworkAccess=properties.network.publicNetworkAccess, dataEncryption=properties.dataEncryption.type

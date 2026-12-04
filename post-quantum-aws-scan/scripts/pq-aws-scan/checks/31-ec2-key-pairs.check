@@ -1,0 +1,4 @@
+# EC2 key pairs and their key type (public information only)
+scope: regional
+command: ec2 describe-key-pairs
+rows: .KeyPairs[]? | {name: .KeyName, id: .KeyPairId, keyType: .KeyType, created: .CreateTime}

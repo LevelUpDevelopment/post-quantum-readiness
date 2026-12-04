@@ -1,0 +1,5 @@
+// API Management hostnames and the certificate behind each (certificate details only, no private data)
+resources
+| where type =~ 'microsoft.apimanagement/service'
+| mv-expand h=properties.hostnameConfigurations
+| project id, service=name, subscriptionId, resourceGroup, hostType=h.type, hostName=h.hostName, certificateSource=h.certificateSource, keyVaultId=h.keyVaultId, certificateSubject=h.certificate.subject, certificateExpiry=h.certificate.expiry, negotiateClientCertificate=h.negotiateClientCertificate

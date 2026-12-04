@@ -1,0 +1,4 @@
+// Certificates bound to App Service
+resources
+| where type =~ 'microsoft.web/certificates'
+| project id, name, subscriptionId, resourceGroup, subject=properties.subjectName, hostNames=properties.hostNames, issuer=properties.issuer, expires=properties.expirationDate, keyVaultId=properties.keyVaultId

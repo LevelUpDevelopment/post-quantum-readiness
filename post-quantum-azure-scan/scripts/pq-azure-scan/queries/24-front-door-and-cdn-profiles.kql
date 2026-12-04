@@ -1,0 +1,4 @@
+// Front Door and CDN profiles by tier, including classic Front Door, which retires March 31, 2027
+resources
+| where type in~ ('microsoft.cdn/profiles','microsoft.network/frontdoors')
+| project id, name, type, subscriptionId, resourceGroup, sku=sku.name

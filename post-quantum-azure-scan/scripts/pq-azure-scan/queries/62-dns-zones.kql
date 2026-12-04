@@ -1,0 +1,4 @@
+// Public DNS zones and whether DNSSEC signing keys exist
+resources
+| where type =~ 'microsoft.network/dnszones'
+| project id, name, subscriptionId, resourceGroup, zoneType=properties.zoneType, recordSets=properties.numberOfRecordSets, signingKeys=array_length(properties.signingKeys)

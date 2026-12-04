@@ -1,0 +1,4 @@
+# EBS volumes and whether each is encrypted
+scope: regional
+command: ec2 describe-volumes
+rows: .Volumes[]? | {id: .VolumeId, state: .State, sizeGb: .Size, encrypted: .Encrypted, kmsKeyId: .KmsKeyId}

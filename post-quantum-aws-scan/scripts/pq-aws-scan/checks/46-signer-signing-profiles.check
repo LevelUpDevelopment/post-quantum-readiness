@@ -1,0 +1,4 @@
+# AWS Signer profiles used for code and container image signing
+scope: regional
+command: signer list-signing-profiles
+rows: .profiles[]? | {name: .profileName, platform: .platformId, status: .status}

@@ -1,0 +1,4 @@
+// How many resources of each type exist, so nothing is left unreviewed
+resources
+| summarize resources=count() by type
+| order by resources desc

@@ -1,0 +1,4 @@
+// API Management services: protocol and cipher switches, hostnames and their certificates
+resources
+| where type =~ 'microsoft.apimanagement/service'
+| project id, name, subscriptionId, resourceGroup, sku=sku.name, gatewayUrl=properties.gatewayUrl, protocolSettings=properties.customProperties, publicNetworkAccess=properties.publicNetworkAccess

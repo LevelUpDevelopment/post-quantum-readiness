@@ -1,0 +1,4 @@
+# ECR repositories: tag mutability, encryption type, scan on push
+scope: regional
+command: ecr describe-repositories
+rows: .repositories[]? | {name: .repositoryName, tagMutability: .imageTagMutability, encryptionType: .encryptionConfiguration.encryptionType, scanOnPush: .imageScanningConfiguration.scanOnPush}

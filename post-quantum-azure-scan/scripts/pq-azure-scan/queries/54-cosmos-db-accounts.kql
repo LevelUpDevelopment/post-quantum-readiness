@@ -1,0 +1,4 @@
+// Cosmos DB accounts: minimum TLS, public access, IP rules, key-based sign-in
+resources
+| where type =~ 'microsoft.documentdb/databaseaccounts'
+| project id, name, subscriptionId, resourceGroup, kind, minimumTls=properties.minimalTlsVersion, publicNetworkAccess=properties.publicNetworkAccess, ipRules=properties.ipRules, localAuthDisabled=properties.disableLocalAuth, customerKeyUri=properties.keyVaultKeyUri

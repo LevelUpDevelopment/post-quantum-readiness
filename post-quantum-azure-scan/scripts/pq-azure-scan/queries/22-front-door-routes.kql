@@ -1,0 +1,4 @@
+// Front Door routes: protocol used toward origins and whether HTTP is redirected to HTTPS
+resources
+| where type =~ 'microsoft.cdn/profiles/afdendpoints/routes'
+| project id, name, subscriptionId, resourceGroup, forwardingProtocol=properties.forwardingProtocol, httpsRedirect=properties.httpsRedirect, supportedProtocols=properties.supportedProtocols

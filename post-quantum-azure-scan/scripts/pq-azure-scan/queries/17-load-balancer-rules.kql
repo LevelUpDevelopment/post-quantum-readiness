@@ -1,0 +1,5 @@
+// Azure Load Balancer rules (these pass TLS through to your own servers)
+resources
+| where type =~ 'microsoft.network/loadbalancers'
+| mv-expand r=properties.loadBalancingRules
+| project id, name, subscriptionId, resourceGroup, rule=tostring(r.name), protocol=r.properties.protocol, frontendPort=r.properties.frontendPort, backendPort=r.properties.backendPort

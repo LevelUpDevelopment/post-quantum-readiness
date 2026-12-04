@@ -1,0 +1,4 @@
+# ElastiCache cache clusters, including ones outside a replication group
+scope: regional
+command: elasticache describe-cache-clusters
+rows: .CacheClusters[]? | {id: .CacheClusterId, replicationGroupId: .ReplicationGroupId, engine: .Engine, engineVersion: .EngineVersion, transitEncryption: .TransitEncryptionEnabled, atRestEncryption: .AtRestEncryptionEnabled, nodeType: .CacheNodeType}

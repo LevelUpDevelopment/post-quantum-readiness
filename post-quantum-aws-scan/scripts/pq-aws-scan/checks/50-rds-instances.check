@@ -1,0 +1,4 @@
+# RDS database instances: engine, exposure, encryption, server certificate authority, parameter groups
+scope: regional
+command: rds describe-db-instances
+rows: .DBInstances[]? | {id: .DBInstanceIdentifier, engine: .Engine, engineVersion: .EngineVersion, class: .DBInstanceClass, clusterId: .DBClusterIdentifier, publiclyAccessible: .PubliclyAccessible, storageEncrypted: .StorageEncrypted, kmsKeyId: .KmsKeyId, caCertificate: .CACertificateIdentifier, parameterGroups: [.DBParameterGroups[]?.DBParameterGroupName], endpoint: .Endpoint.Address, port: .Endpoint.Port, iamAuth: .IAMDatabaseAuthenticationEnabled}

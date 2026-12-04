@@ -1,0 +1,9 @@
+// Network security group rules that allow inbound traffic from anywhere on the internet
+resources
+| where type =~ 'microsoft.network/networksecuritygroups'
+| mv-expand rule=properties.securityRules limit 2000
+| extend p=rule.properties
+| where tostring(p.direction) =~ 'Inbound' and tostring(p.access) =~ 'Allow'
+| extend source=strcat(tostring(p.sourceAddressPrefix), ' ', tostring(p.sourceAddressPrefixes))
+| where source contains '*' or source contains 'Internet' or source contains '0.0.0.0/0' or source contains '::/0'
+| project id, nsg=name, subscriptionId, resourceGroup, rule=tostring(rule.name), priority=p.priority, protocol=p.protocol, ports=strcat(tostring(p.destinationPortRange), ' ', tostring(p.destinationPortRanges)), source

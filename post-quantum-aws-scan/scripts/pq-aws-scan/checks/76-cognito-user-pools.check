@@ -1,0 +1,5 @@
+# Cognito user pools (app client secrets are never read)
+scope: regional
+command: cognito-idp list-user-pools
+args: --max-results 60
+rows: .UserPools[]? | {id: .Id, name: .Name}

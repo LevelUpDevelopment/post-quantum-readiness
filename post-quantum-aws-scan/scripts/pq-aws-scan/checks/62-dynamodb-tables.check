@@ -1,0 +1,4 @@
+# DynamoDB tables
+scope: regional
+command: dynamodb list-tables
+rows: .TableNames[]? | {name: .}

@@ -1,0 +1,4 @@
+# EKS clusters
+scope: regional
+command: eks list-clusters
+rows: .clusters[]? | {name: .}

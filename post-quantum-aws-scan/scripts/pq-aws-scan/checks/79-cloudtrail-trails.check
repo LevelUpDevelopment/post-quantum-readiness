@@ -1,0 +1,5 @@
+# CloudTrail trails: log file validation and encryption
+scope: regional
+command: cloudtrail describe-trails
+args: --no-include-shadow-trails
+rows: .trailList[]? | {name: .Name, homeRegion: .HomeRegion, multiRegion: .IsMultiRegionTrail, organizationTrail: .IsOrganizationTrail, logFileValidation: .LogFileValidationEnabled, kmsKeyId: .KmsKeyId, bucket: .S3BucketName}

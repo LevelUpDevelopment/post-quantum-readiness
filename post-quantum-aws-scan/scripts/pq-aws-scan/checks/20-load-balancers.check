@@ -1,0 +1,4 @@
+# Application, Network and Gateway Load Balancers
+scope: regional
+command: elbv2 describe-load-balancers
+rows: .LoadBalancers[]? | {arn: .LoadBalancerArn, name: .LoadBalancerName, type: .Type, scheme: .Scheme, dnsName: .DNSName, state: .State.Code}

@@ -1,0 +1,4 @@
+# EFS file systems and whether each is encrypted
+scope: regional
+command: efs describe-file-systems
+rows: .FileSystems[]? | {id: .FileSystemId, name: .Name, encrypted: .Encrypted, kmsKeyId: .KmsKeyId}

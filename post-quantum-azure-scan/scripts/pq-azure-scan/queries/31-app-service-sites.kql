@@ -1,0 +1,4 @@
+// App Service and Function apps: HTTPS only, hostnames, client certificate and end-to-end TLS settings
+resources
+| where type =~ 'microsoft.web/sites'
+| project id, name, subscriptionId, resourceGroup, kind, state=properties.state, httpsOnly=properties.httpsOnly, defaultHostName=properties.defaultHostName, hostNames=properties.hostNames, clientCertEnabled=properties.clientCertEnabled, clientCertMode=properties.clientCertMode, endToEndTls=properties.endToEndEncryptionEnabled, publicNetworkAccess=properties.publicNetworkAccess

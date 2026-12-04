@@ -1,0 +1,4 @@
+# ElastiCache replication groups: encryption in transit and at rest
+scope: regional
+command: elasticache describe-replication-groups
+rows: .ReplicationGroups[]? | {id: .ReplicationGroupId, engine: .Engine, status: .Status, transitEncryption: .TransitEncryptionEnabled, transitEncryptionMode: .TransitEncryptionMode, atRestEncryption: .AtRestEncryptionEnabled, authToken: .AuthTokenEnabled, nodeType: .CacheNodeType}

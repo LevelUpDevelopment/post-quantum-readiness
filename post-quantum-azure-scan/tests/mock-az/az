@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""Mock Azure CLI for testing scan.sh. Logs every call and returns canned JSON.
+Any command it does not know exits 99 so unexpected calls are obvious."""
+import base64, json, os, sys
+
+argv = sys.argv[1:]
+log = os.environ.get("MOCK_LOG", "/tmp/mock-az.log")
+state_dir = os.environ.get("MOCK_STATE", "/tmp/mock-az-state")
+os.makedirs(state_dir, exist_ok=True)
+with open(log, "a") as f:
+    f.write(json.dumps(argv) + "\n")
+
+path = []
+for a in argv:
+    if a.startswith("-"):
+        break
+    path.append(a)
+cmd = " ".join(path)
+
+
+def opt(name, default=None):
+    if name in argv:
+        i = argv.index(name)
+        if i + 1 < len(argv):
+            return argv[i + 1]
+    return default
+
+
+def out(obj):
+    print(json.dumps(obj, indent=2))
+    sys.exit(0)
+
+
+def fail(msg, code=1):
+    sys.stderr.write(msg + "\n")
+    sys.exit(code)
+
+
+SUB1 = "11111111-1111-1111-1111-111111111111"
+SUB2 = "22222222-2222-2222-2222-222222222222"
+TENANT = "99999999-9999-9999-9999-999999999999"
+
+
+def rid(sub, rg, typ, name):
+    return f"/subscriptions/{sub}/resourceGroups/{rg}/providers/{typ}/{name}"
+
+
+def b64(nbytes):
+    return base64.b64encode(bytes([0xC3]) + os.urandom(nbytes - 1)).decode()
+
+
+if cmd == "account show":
+    out({"tenantId": TENANT, "id": SUB1, "name": "Mock Prod", "user": {"name": "tester@example.test", "type": "user"}})
+if cmd == "account list":
+    out([{"id": SUB1, "name": "Mock Prod", "state": "Enabled"}, {"id": SUB2, "name": "Mock Dev", "state": "Enabled"}])
+if cmd == "extension show":
+    out({"name": "resource-graph", "version": "2.1.0"})
+if cmd == "version":
+    out({"azure-cli": "2.88.0", "extensions": {"resource-graph": "2.1.0"}})
+
+if cmd == "graph query":
+    q = opt("-q", "")
+    tok = opt("--skip-token")
+    ql = q.lower()
+
+    def page(rows, skip=None):
+        out({"count": len(rows), "data": rows, "skip_token": skip, "total_records": len(rows)})
+
+    if "resourcecontainers" in ql:
+        page([{"id": f"/subscriptions/{SUB1}", "name": "Mock Prod", "subscriptionId": SUB1, "state": "Enabled"}])
+    if "count() by type" in ql:
+        page([{"type": "microsoft.storage/storageaccounts", "resources": 3}])
+    if "microsoft.devices/iothubs" in ql and "minimumtls=properties.mintlsversion" in ql:
+        fail("ERROR: (BadRequest) mock failure for the IoT hub query")
+    if "microsoft.hybridcompute/machines" in ql:
+        flag = os.path.join(state_dir, "arc-throttled")
+        if not os.path.exists(flag):
+            open(flag, "w").close()
+            fail("ERROR: (RateLimiting) Please retry after 5 seconds. Status 429")
+        page([{"id": rid(SUB1, "rg", "Microsoft.HybridCompute/machines", "onprem-01"), "name": "onprem-01",
+               "subscriptionId": SUB1, "resourceGroup": "rg", "location": "eastus", "osName": "windows",
+               "osSku": "Windows Server 2022 Standard", "osVersion": "10.0.20348", "agentVersion": "1.50",
+               "status": "Connected", "manufacturer": "Dell Inc.", "model": "PowerEdge R650"}])
+    if "microsoft.storage/storageaccounts" in ql:
+        a = {"id": rid(SUB1, "rg", "Microsoft.Storage/storageAccounts", "stbadone"), "name": "stbadone", "subscriptionId": SUB1,
+             "resourceGroup": "rg", "kind": "StorageV2", "httpsOnly": False, "minimumTls": None, "publicNetworkAccess": "Enabled",
+             "anonymousBlobAccess": True, "blobEndpoint": "https://stbadone.blob.core.windows.net/", "sftpEnabled": None,
+             "encryptionKeySource": "Microsoft.Storage"}
+        b = {"id": rid(SUB1, "rg", "Microsoft.Storage/storageAccounts", "stgood"), "name": "stgood", "subscriptionId": SUB1,
+             "resourceGroup": "rg", "kind": "StorageV2", "httpsOnly": True, "minimumTls": "TLS1_2", "anonymousBlobAccess": False,
+             "blobEndpoint": "https://stgood.blob.core.windows.net/", "sftpEnabled": False}
+        c = {"id": rid(SUB2, "rg", "Microsoft.Storage/storageAccounts", "stold"), "name": "stold", "subscriptionId": SUB2,
+             "resourceGroup": "rg", "kind": "StorageV2", "httpsOnly": True, "minimumTls": "TLS1_0", "anonymousBlobAccess": False,
+             "blobEndpoint": "https://stold.blob.core.windows.net/", "sftpEnabled": True}
+        if tok == "PAGE2":
+            page([c])
+        page([a, b], skip="PAGE2")
+    if "extend a=tostring(properties.minimumtlsversion)" in ql:
+        page([{"id": rid(SUB2, "rg", "Microsoft.Storage/storageAccounts", "stold"), "name": "stold", "type": "microsoft.storage/storageaccounts",
+               "subscriptionId": SUB2, "resourceGroup": "rg", "minimumTls": "TLS1_0"},
+              {"id": rid(SUB1, "rg", "Microsoft.ServiceBus/namespaces", "sb1"), "name": "sb1", "type": "microsoft.servicebus/namespaces",
+               "subscriptionId": SUB1, "resourceGroup": "rg", "minimumTls": "1.2"},
+              {"id": rid(SUB1, "rg", "Microsoft.DocumentDB/databaseAccounts", "cos1"), "name": "cos1", "type": "microsoft.documentdb/databaseaccounts",
+               "subscriptionId": SUB1, "resourceGroup": "rg", "minimumTls": "Tls11"}])
+    if "microsoft.cache/redisenterprise" in ql:
+        page([{"id": "x1", "name": "re-old", "type": "microsoft.cache/redisenterprise", "subscriptionId": SUB1, "resourceGroup": "rg",
+               "sku": "Enterprise_E10", "minimumTls": "1.2", "clientProtocol": None},
+              {"id": "x2", "name": "amr/default", "type": "microsoft.cache/redisenterprise/databases", "subscriptionId": SUB1,
+               "resourceGroup": "rg", "sku": None, "clientProtocol": "Plaintext"},
+              {"id": "x3", "name": "amr", "type": "microsoft.cache/redisenterprise", "subscriptionId": SUB1, "resourceGroup": "rg",
+               "sku": "Balanced_B5", "clientProtocol": None}])
+    if "microsoft.cache/redis'" in ql:
+        page([{"id": "r1", "name": "cache-plain", "subscriptionId": SUB1, "resourceGroup": "rg", "sku": "Standard",
+               "hostName": "cache-plain.redis.cache.windows.net", "tlsPort": 6380, "nonTlsPortEnabled": True, "minimumTls": "1.2"},
+              {"id": "r2", "name": "cache-ok", "subscriptionId": SUB1, "resourceGroup": "rg", "sku": "Premium",
+               "hostName": "cache-ok.redis.cache.windows.net", "tlsPort": 6380, "nonTlsPortEnabled": False, "minimumTls": "1.2"}])
+    if "microsoft.web/sites'" in ql:
+        page([{"id": rid(SUB1, "rg", "Microsoft.Web/sites", "app-http"), "name": "app-http", "subscriptionId": SUB1, "resourceGroup": "rg",
+               "kind": "app,linux", "state": "Running", "httpsOnly": False, "defaultHostName": "app-http.azurewebsites.net",
+               "hostNames": ["app-http.azurewebsites.net", "www.Example.test"]},
+              {"id": rid(SUB1, "rg", "Microsoft.Web/sites", "func-ok"), "name": "func-ok", "subscriptionId": SUB1, "resourceGroup": "rg",
+               "kind": "functionapp", "state": "Running", "httpsOnly": True, "defaultHostName": "func-ok.azurewebsites.net",
+               "hostNames": ["func-ok.azurewebsites.net"]},
+              {"id": rid(SUB1, "rg", "Microsoft.Web/sites", "app-denied"), "name": "app-denied", "subscriptionId": SUB1, "resourceGroup": "rg",
+               "kind": "app", "state": "Stopped", "httpsOnly": True, "defaultHostName": "app-denied.azurewebsites.net", "hostNames": []}])
+    if "microsoft.app/containerapps" in ql:
+        page([{"id": "ca1", "name": "ca-insecure", "subscriptionId": SUB1, "resourceGroup": "rg", "external": True,
+               "fqdn": "ca-insecure.happy.eastus.azurecontainerapps.io", "allowInsecure": True, "customDomains": [{"name": "api.example.test"}]},
+              {"id": "ca2", "name": "ca-internal", "subscriptionId": SUB1, "resourceGroup": "rg", "external": False,
+               "fqdn": "ca-internal.internal.azurecontainerapps.io", "allowInsecure": False, "customDomains": None}])
+    if "networksecuritygroups" in ql:
+        def r(rule, ports, proto="Tcp"):
+            return {"id": rid(SUB1, "rg", "Microsoft.Network/networkSecurityGroups", "nsg1"), "nsg": "nsg1", "subscriptionId": SUB1,
+                    "resourceGroup": "rg", "rule": rule, "priority": 100, "protocol": proto, "ports": ports, "source": "* "}
+        page([r("ssh-open", "22 []"), r("web", ' ["80","443"]'), r("alt-web", "8080 []"), r("range", "3000-4000 []"),
+              r("any", "* []", "*"), r("https-only", "443 []")])
+    if "microsoft.keyvault/vaults" in ql:
+        page([{"id": rid(SUB1, "rg", "Microsoft.KeyVault/vaults", "kv-one"), "name": "kv-one", "subscriptionId": SUB1, "resourceGroup": "rg",
+               "sku": "standard", "softDelete": True, "purgeProtection": None, "rbac": True, "vaultUri": "https://kv-one.vault.azure.net/"},
+              {"id": rid(SUB2, "rg", "Microsoft.KeyVault/vaults", "kv-two"), "name": "kv-two", "subscriptionId": SUB2, "resourceGroup": "rg",
+               "sku": "premium", "softDelete": True, "purgeProtection": True, "rbac": False, "vaultUri": "https://kv-two.vault.azure.net/"}])
+    if "microsoft.network/connections" in ql:
+        def c(name, pols, proto="IKEv2"):
+            return {"id": name, "name": name, "subscriptionId": SUB1, "resourceGroup": "rg", "connectionType": "IPsec",
+                    "protocol": proto, "ipsecPolicies": pols}
+        def p(ie, ii, dh, se, si, pfs):
+            return {"ikeEncryption": ie, "ikeIntegrity": ii, "dhGroup": dh, "ipsecEncryption": se, "ipsecIntegrity": si,
+                    "pfsGroup": pfs, "saLifeTimeSeconds": 27000}
+        page([c("vpn-default", []), c("vpn-null", None, "IKEv1"),
+              c("vpn-g24", [p("AES256", "SHA384", "DHGroup24", "AES256", "SHA256", "PFS24")]),
+              c("vpn-weak", [p("DES3", "SHA1", "DHGroup2", "DES3", "SHA1", "PFS2")]),
+              c("vpn-g14", [p("AES256", "SHA256", "DHGroup14", "GCMAES256", "GCMAES256", "None")]),
+              c("vpn-good", [p("GCMAES256", "SHA384", "ECP384", "GCMAES256", "GCMAES256", "ECP384")])])
+    if "'microsoft.cdn/profiles','microsoft.network/frontdoors'" in ql:
+        page([{"id": rid(SUB1, "rg", "Microsoft.Network/frontDoors", "fd-classic"), "name": "fd-classic", "type": "microsoft.network/frontdoors",
+               "subscriptionId": SUB1, "resourceGroup": "rg", "sku": None},
+              {"id": rid(SUB1, "rg", "Microsoft.Cdn/profiles", "fd-std"), "name": "fd-std", "type": "microsoft.cdn/profiles",
+               "subscriptionId": SUB1, "resourceGroup": "rg", "sku": "Standard_AzureFrontDoor"}])
+    if "microsoft.cdn/profiles/customdomains" in ql:
+        page([{"id": "cd1", "name": "www-example-test", "subscriptionId": SUB1, "resourceGroup": "rg", "hostName": "www.example.test",
+               "tlsSettings": {"certificateType": "ManagedCertificate", "minimumTlsVersion": "TLS12"}, "validationState": "Approved"},
+              {"id": "cd2", "name": "old-example-test", "subscriptionId": SUB1, "resourceGroup": "rg", "hostName": "old.example.test",
+               "tlsSettings": {"certificateType": "ManagedCertificate", "minimumTlsVersion": "TLS10"}, "validationState": "Approved"}])
+    if "microsoft.cdn/profiles/afdendpoints'" in ql:
+        page([{"id": "ep1", "name": "ep", "subscriptionId": SUB1, "resourceGroup": "rg", "hostName": "ep-abc.z01.azurefd.net", "enabledState": "Enabled"}])
+    if "virtualmachines/extensions" in ql:
+        page([{"id": rid(SUB1, "rg", "Microsoft.Compute/virtualMachines", "vm-ade") + "/extensions/AzureDiskEncryptionForLinux",
+               "name": "AzureDiskEncryptionForLinux", "subscriptionId": SUB1, "resourceGroup": "rg", "publisher": "Microsoft.Azure.Security", "version": "1.1"}])
+    if "microsoft.containerregistry/registries" in ql:
+        page([{"id": "acr1", "name": "acradmin", "subscriptionId": SUB1, "resourceGroup": "rg", "sku": "Premium", "adminUserEnabled": True,
+               "contentTrust": "enabled"},
+              {"id": "acr2", "name": "acrok", "subscriptionId": SUB1, "resourceGroup": "rg", "sku": "Basic", "adminUserEnabled": False,
+               "contentTrust": "disabled"}])
+    if "managedclusters" in ql:
+        page([{"id": "aks1", "name": "aks-old", "subscriptionId": SUB1, "resourceGroup": "rg", "kubernetesVersion": "1.31.2"},
+              {"id": "aks2", "name": "aks-new", "subscriptionId": SUB1, "resourceGroup": "rg", "kubernetesVersion": "1.33.1"},
+              {"id": "aks3", "name": "aks-alias", "subscriptionId": SUB1, "resourceGroup": "rg", "kubernetesVersion": "1.30"}])
+    if "applicationgateways" in ql:
+        if "backendhttpsettingscollection" in ql or "redirectconfigurations" in ql or "sslcertificates" in ql:
+            page([])
+        if "httplisteners" in ql:
+            page([{"id": "agw1", "gateway": "agw-nopolicy", "subscriptionId": SUB1, "resourceGroup": "rg", "listener": "l1",
+                   "protocol": "Https", "hostName": "shop.example.test", "hostNames": ["*.wild.example.test", "pay.example.test"]}])
+        page([{"id": rid(SUB1, "rg", "Microsoft.Network/applicationGateways", "agw-nopolicy"), "name": "agw-nopolicy", "subscriptionId": SUB1,
+               "resourceGroup": "rg", "sku": "WAF_v2", "tier": "WAF_v2", "sslPolicy": None},
+              {"id": rid(SUB1, "rg", "Microsoft.Network/applicationGateways", "agw-old"), "name": "agw-old", "subscriptionId": SUB1,
+               "resourceGroup": "rg", "sku": "Standard_v2", "sslPolicy": {"policyType": "Predefined", "policyName": "AppGwSslPolicy20170401"}},
+              {"id": rid(SUB1, "rg", "Microsoft.Network/applicationGateways", "agw-good"), "name": "agw-good", "subscriptionId": SUB1,
+               "resourceGroup": "rg", "sku": "Standard_v2", "sslPolicy": {"policyType": "Predefined", "policyName": "AppGwSslPolicy20220101S"}}])
+    if "microsoft.dbforpostgresql/flexibleservers" in ql:
+        page([{"id": rid(SUB1, "rg-data", "Microsoft.DBforPostgreSQL/flexibleServers", "pg1"), "name": "pg1", "subscriptionId": SUB1,
+               "resourceGroup": "rg-data", "version": "16"}])
+    if "microsoft.dbformysql/flexibleservers" in ql:
+        page([{"id": rid(SUB1, "rg-data", "Microsoft.DBforMySQL/flexibleServers", "my1"), "name": "my1", "subscriptionId": SUB1,
+               "resourceGroup": "rg-data", "version": "8.0.21"}])
+    if "microsoft.apimanagement/service" in ql:
+        if "hostnameconfigurations" in ql:
+            page([{"id": "apim1", "service": "apim1", "subscriptionId": SUB1, "resourceGroup": "rg", "hostType": "Proxy",
+                   "hostName": "api.contoso.example.test", "certificateSource": "KeyVault"}])
+        page([{"id": rid(SUB1, "rg", "Microsoft.ApiManagement/service", "apim1"), "name": "apim1", "subscriptionId": SUB1, "resourceGroup": "rg",
+               "sku": "Developer", "gatewayUrl": "https://apim1.azure-api.net",
+               "protocolSettings": {"Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Tls10": "True",
+                                    "Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Protocols.Tls11": "False",
+                                    "Microsoft.WindowsAzure.ApiManagement.Gateway.Security.Backend.Protocols.Ssl30": "true",
+                                    "Microsoft.WindowsAzure.ApiManagement.Gateway.Protocols.Server.Http2": "True"}}])
+    if "microsoft.aad/domainservices" in ql:
+        page([{"id": "ds1", "name": "aadds.example.test", "subscriptionId": SUB1, "resourceGroup": "rg",
+               "securitySettings": {"ntlmV1": "Enabled", "tlsV1": "Disabled", "kerberosRc4Encryption": "Enabled", "syncNtlmPasswords": "Enabled"}}])
+    if "microsoft.compute/virtualmachines'" in ql:
+        rsa2048 = "ssh-rsa " + "A" * 372 + " user@host"
+        rsa4096 = "ssh-rsa " + "A" * 716
+        page([{"id": rid(SUB1, "rg", "Microsoft.Compute/virtualMachines", "vm-a"), "name": "vm-a", "subscriptionId": SUB1, "resourceGroup": "rg",
+               "osType": "Linux", "sshPublicKeys": [{"path": "/home/a/.ssh/authorized_keys", "keyData": rsa2048},
+                                                    {"path": "/home/a/.ssh/authorized_keys", "keyData": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIabc me"}]},
+              {"id": rid(SUB1, "rg", "Microsoft.Compute/virtualMachines", "vm-b"), "name": "vm-b", "subscriptionId": SUB1, "resourceGroup": "rg",
+               "osType": "Linux", "sshPublicKeys": [{"path": "p", "keyData": rsa4096}]},
+              {"id": rid(SUB1, "rg", "Microsoft.Compute/virtualMachines", "vm-win"), "name": "vm-win", "subscriptionId": SUB1, "resourceGroup": "rg",
+               "osType": "Windows", "sshPublicKeys": None}])
+    if "microsoft.compute/sshpublickeys" in ql:
+        page([{"id": "k1", "name": "key-p384", "subscriptionId": SUB1, "resourceGroup": "rg",
+               "publicKey": "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQ= x"},
+              {"id": "k2", "name": "key-p256", "subscriptionId": SUB1, "resourceGroup": "rg",
+               "publicKey": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTY= x"}])
+    if "microsoft.network/dnszones" in ql:
+        page([{"id": rid(SUB1, "rg-dns", "Microsoft.Network/dnszones", "example.test"), "name": "example.test", "subscriptionId": SUB1,
+               "resourceGroup": "rg-dns", "zoneType": "Public", "recordSets": 12, "signingKeys": None}])
+    if "microsoft.network/publicipaddresses" in ql:
+        page([{"id": "pip1", "name": "pip1", "subscriptionId": SUB1, "resourceGroup": "rg", "ip": "203.0.113.10",
+               "fqdn": "myvm.eastus.cloudapp.azure.com"}])
+    if "securityresources" in ql:
+        page([{"id": "a1", "finding": "Secure transfer to storage accounts should be enabled", "severity": "High", "resource": "x", "subscriptionId": SUB1},
+              {"id": "a2", "finding": "TLS should be updated to the latest version", "severity": "Medium", "resource": "y", "subscriptionId": SUB1},
+              {"id": "a3", "finding": "Key vaults should have purge protection", "severity": "Medium", "resource": "z", "subscriptionId": SUB1}])
+    page([])
+
+# ---- Key Vault data plane -----------------------------------------------------------------
+if cmd == "keyvault key list":
+    v = opt("--vault-name")
+    if v == "kv-two":
+        fail("ERROR: (Forbidden) Caller is not authorized to perform action on resource. Action: 'Microsoft.KeyVault/vaults/keys/read'")
+    out([{"kid": f"https://{v}.vault.azure.net/keys/{n}", "name": n, "managed": m, "attributes": {"enabled": True}}
+         for n, m in [("rsa2048", None), ("rsa4096", None), ("ec256", None), ("ec384", None), ("certkey", True), ("broken", None)]])
+if cmd == "keyvault key show":
+    kid = opt("--id")
+    name = kid.rsplit("/", 1)[-1]
+    base = {"kid": kid + "/abc123", "enabled": True, "expires": None, "created": "2024-01-01T00:00:00+00:00", "managed": None,
+            "crv": None, "n": None, "keyOps": ["sign", "verify"]}
+    if name == "rsa2048":
+        out({**base, "kty": "RSA", "n": b64(256)})
+    if name == "rsa4096":
+        out({**base, "kty": "RSA-HSM", "n": b64(512)})
+    if name == "ec256":
+        out({**base, "kty": "EC", "crv": "P-256"})
+    if name == "ec384":
+        out({**base, "kty": "EC", "crv": "P-384"})
+    if name == "certkey":
+        out({**base, "kty": "RSA", "n": b64(385), "managed": True})  # 3072 with a leading zero byte
+    fail("ERROR: (KeyNotFound) mock: key not readable")
+if cmd == "keyvault key rotation-policy show":
+    if opt("--name") == "rsa4096":
+        out({"lifetimeActions": [{"action": {"type": "Rotate"}, "trigger": {"timeAfterCreate": "P1Y"}}], "expiryTime": "P2Y"})
+    fail("ERROR: rotation policy not found")
+if cmd == "keyvault certificate list":
+    v = opt("--vault-name")
+    if v == "kv-two":
+        fail("ERROR: (Forbidden) no certificates/list permission")
+    out([{"id": f"https://{v}.vault.azure.net/certificates/{n}", "name": n} for n in ["web-rsa2048-expired", "api-p256", "root-rsa4096"]])
+if cmd == "keyvault certificate show":
+    n = opt("--name")
+    cer = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test-cert.b64")).read().strip()
+    base = {"id": f"https://kv-one.vault.azure.net/certificates/{n}/v1", "exportable": True, "reuseKey": False, "issuer": "Self",
+            "subject": "CN=" + n, "dnsNames": [n + ".example.test"], "validityMonths": 12, "created": "2024-01-01T00:00:00+00:00",
+            "lifetimeActions": [{"action": {"actionType": "AutoRenew"}, "trigger": {"daysBeforeExpiry": 30}}], "curve": None, "keySize": None}
+    if n == "web-rsa2048-expired":
+        out({**base, "keyType": "RSA", "keySize": 2048, "expires": "2025-06-01T00:00:00+00:00", "cer": cer})
+    if n == "api-p256":
+        out({**base, "keyType": "EC", "curve": "P-256", "expires": "2099-01-01T00:00:00+00:00", "cer": cer})
+    out({**base, "keyType": "RSA", "keySize": 4096, "expires": "2099-01-01T00:00:00+00:00", "cer": None,
+         "lifetimeActions": [{"action": {"actionType": "EmailContacts"}, "trigger": {"lifetimePercentage": 80}}]})
+if cmd == "keyvault secret list":
+    v = opt("--vault-name")
+    if v == "kv-two":
+        fail("ERROR: (Forbidden) no secrets/list permission")
+    out([{"id": f"https://{v}.vault.azure.net/secrets/db-password", "name": "db-password", "contentType": None, "enabled": True,
+          "expires": None, "created": "2023-01-01T00:00:00+00:00", "updated": "2023-01-01T00:00:00+00:00", "managed": None},
+         {"id": f"https://{v}.vault.azure.net/secrets/api-p256", "name": None, "contentType": "application/x-pkcs12", "enabled": True,
+          "expires": "2099-01-01T00:00:00+00:00", "created": "2024-01-01T00:00:00+00:00", "updated": "2024-01-01T00:00:00+00:00", "managed": True}])
+
+# ---- other detail reads -------------------------------------------------------------------
+if cmd == "webapp config show":
+    i = opt("--ids", "")
+    if i.endswith("app-denied"):
+        fail("ERROR: (AuthorizationFailed) mock: no access to this site")
+    if i.endswith("app-http"):
+        out({"minTlsVersion": "1.0", "scmMinTlsVersion": "1.2", "ftpsState": "AllAllowed", "http20Enabled": False, "linuxFxVersion": "NODE|18-lts",
+             "minTlsCipherSuite": None, "publishingUsername": "$app-http-SHOULD-NOT-APPEAR", "appSettings": None, "connectionStrings": None})
+    out([{"minTlsVersion": "1.3", "scmMinTlsVersion": "1.2", "ftpsState": "Disabled", "http20Enabled": True, "linuxFxVersion": "PYTHON|3.12",
+          "publishingUsername": "$func-SHOULD-NOT-APPEAR"}])
+if cmd == "postgres flexible-server parameter list":
+    assert opt("--resource-group") == "rg-data" and opt("--server-name") == "pg1" and opt("--subscription") == SUB1, argv
+    out([{"name": "require_secure_transport", "value": "OFF", "defaultValue": "on"},
+         {"name": "password_encryption", "value": "md5", "defaultValue": "scram-sha-256"},
+         {"name": "ssl_min_protocol_version", "value": "TLSv1.2", "defaultValue": "TLSv1.2"}])
+if cmd == "mysql flexible-server parameter list":
+    out([{"name": "require_secure_transport", "value": "ON", "defaultValue": "ON"},
+         {"name": "tls_version", "value": "TLSv1,TLSv1.1,TLSv1.2", "defaultValue": "TLSv1.2,TLSv1.3"}])
+if cmd == "network dns dnssec-config show":
+    assert opt("--zone-name") == "example.test", argv
+    fail("ERROR: (NotFound) DNSSEC config not found for zone example.test")
+if cmd == "monitor diagnostic-settings list":
+    r = opt("--resource", "")
+    if r.endswith("kv-one"):
+        out([])
+    if r.endswith("agw-nopolicy"):
+        out({"value": []})
+    if r.endswith("fd-classic"):
+        fail("ERROR: mock diagnostic failure")
+    out([{"name": "to-law", "workspaceId": "/subscriptions/x/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/law",
+          "storageAccountId": None, "eventHubAuthorizationRuleId": None,
+          "logs": [{"category": "AuditEvent", "enabled": True}, {"categoryGroup": "allLogs", "enabled": False}]}])
+if cmd == "ad app list":
+    assert "--all" in argv, argv
+    out([{"appId": "a-1", "displayName": "App One", "signInAudience": "AzureADMyOrg",
+          "certificates": [{"keyId": "c1", "type": "AsymmetricX509Cert", "usage": "Verify", "displayName": "CN=one", "start": "2024-01-01T00:00:00Z", "end": "2099-01-01T00:00:00Z"}],
+          "secrets": [{"keyId": "s1", "displayName": "old", "start": "2022-01-01T00:00:00Z", "end": "2023-01-01T00:00:00Z"},
+                      {"keyId": "s2", "displayName": "new", "start": "2026-01-01T00:00:00Z", "end": "2099-01-01T00:00:00Z"}]},
+         {"appId": "a-2", "displayName": "App Two", "signInAudience": "AzureADMyOrg", "certificates": None, "secrets": None},
+         {"appId": "a-3", "displayName": "App Three", "signInAudience": "AzureADMultipleOrgs", "certificates": [], "secrets": []}])
+if cmd == "ad sp list":
+    assert "--filter" in argv, argv
+    out([{"appId": "s-1", "displayName": "HR SAML", "signOnMode": "saml", "signingKeyThumbprint": "ABCD",
+          "certificates": [{"keyId": "k", "type": "AsymmetricX509Cert", "usage": "Sign", "displayName": "CN=Microsoft Azure Federated SSO Certificate",
+                            "start": "2025-01-01T00:00:00Z", "end": "2028-01-01T00:00:00Z"}]},
+         {"appId": "s-2", "displayName": "Payroll SAML", "signOnMode": "saml", "signingKeyThumbprint": "EF01", "certificates": None}])
+
+sys.stderr.write("MOCK: UNEXPECTED COMMAND: " + " ".join(argv) + "\n")
+with open(log, "a") as f:
+    f.write("UNEXPECTED " + json.dumps(argv) + "\n")
+sys.exit(99)

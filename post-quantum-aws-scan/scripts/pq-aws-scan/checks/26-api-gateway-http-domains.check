@@ -1,0 +1,4 @@
+# API Gateway HTTP API custom domain names and their TLS security policy
+scope: regional
+command: apigatewayv2 get-domain-names
+rows: .Items[]? | {domainName: .DomainName, configurations: [.DomainNameConfigurations[]? | {securityPolicy: .SecurityPolicy, endpointType: .EndpointType, certificateArn: .CertificateArn, targetDomainName: .ApiGatewayDomainName}]}

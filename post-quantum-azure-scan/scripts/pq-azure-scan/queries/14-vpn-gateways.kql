@@ -1,0 +1,4 @@
+// VPN gateways and their point-to-site protocols, authentication types and IPsec policy (no secrets are read)
+resources
+| where type =~ 'microsoft.network/virtualnetworkgateways'
+| project id, name, subscriptionId, resourceGroup, gatewayType=properties.gatewayType, sku=properties.sku.name, generation=properties.vpnGatewayGeneration, p2sProtocols=properties.vpnClientConfiguration.vpnClientProtocols, p2sAuthTypes=properties.vpnClientConfiguration.vpnAuthenticationTypes, p2sIpsecPolicies=properties.vpnClientConfiguration.vpnClientIpsecPolicies, p2sRootCertificates=array_length(properties.vpnClientConfiguration.vpnClientRootCertificates)

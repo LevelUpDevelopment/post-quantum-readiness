@@ -1,0 +1,4 @@
+// SSH public key resources (public keys only), to see key types in use
+resources
+| where type =~ 'microsoft.compute/sshpublickeys'
+| project id, name, subscriptionId, resourceGroup, publicKey=properties.publicKey

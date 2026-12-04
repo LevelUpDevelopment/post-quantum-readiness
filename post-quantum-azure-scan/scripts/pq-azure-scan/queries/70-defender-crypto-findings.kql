@@ -1,0 +1,7 @@
+// Open Defender for Cloud recommendations about TLS, encryption, certificates, keys and public access
+securityresources
+| where type =~ 'microsoft.security/assessments'
+| where tostring(properties.status.code) =~ 'Unhealthy'
+| extend finding=tostring(properties.displayName)
+| where finding contains 'TLS' or finding contains 'SSL' or finding contains 'HTTPS' or finding contains 'encrypt' or finding contains 'certificate' or finding contains 'secure transfer' or finding contains 'public network' or finding contains 'key vault' or finding contains 'secret' or finding contains 'SSH' or finding contains 'FTPS'
+| project id, finding, severity=tostring(properties.metadata.severity), resource=tostring(properties.resourceDetails.Id), subscriptionId

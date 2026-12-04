@@ -1,0 +1,4 @@
+// Logic Apps API connections, which can hold stored credentials
+resources
+| where type =~ 'microsoft.web/connections'
+| project id, name, subscriptionId, resourceGroup, api=properties.api.name, created=properties.createdTime, status=properties.statuses

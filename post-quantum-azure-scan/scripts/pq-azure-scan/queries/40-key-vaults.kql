@@ -1,0 +1,4 @@
+// Key vaults: soft delete, purge protection, permission model, network exposure
+resources
+| where type =~ 'microsoft.keyvault/vaults'
+| project id, name, subscriptionId, resourceGroup, sku=properties.sku.name, softDelete=properties.enableSoftDelete, purgeProtection=properties.enablePurgeProtection, rbac=properties.enableRbacAuthorization, publicNetworkAccess=properties.publicNetworkAccess, networkDefaultAction=properties.networkAcls.defaultAction, vaultUri=properties.vaultUri
